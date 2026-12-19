@@ -5,26 +5,88 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.buildsamples.api.BuildEditEvents.Change;
 import dev.buildsamples.api.BuildEditEvents.Edit;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.SavedDataStorage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class EditHistoryTest {
     @BeforeAll
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void persistsBothStacksWithPlayerOrderAndDimension(@TempDir Path directory) {
+        UUID player = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        var id = Optional.of(Identifier.parse("build_samples:stone_wall"));
+        var pos = new BlockPos(12, 50, -7);
+        var air = Blocks.AIR.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        var dirt = Blocks.DIRT.defaultBlockState();
+        var registries = HolderLookup.Provider.create(Stream.of(BuiltInRegistries.BLOCK));
+        try (var storage = new SavedDataStorage(directory, DataFixers.getDataFixer(), registries)) {
+            var history = storage.computeIfAbsent(EditHistory.TYPE);
+            history.record(player, Level.OVERWORLD, new Edit(id, Optional.of(player), List.of(new Change(pos, air, stone))),
+                    "Place first");
+            history.record(player, Level.NETHER, new Edit(id, Optional.of(player), List.of(new Change(pos, stone, dirt))),
+                    "Place second");
+            history.record(other, Level.END,
+                    new Edit(Optional.empty(), Optional.of(other), List.of(new Change(pos, air, dirt))), "Other player");
+            storage.saveAndJoin();
+            history.undo(player, (dimension, sample, states) -> states.size());
+            storage.saveAndJoin();
+        }
+
+        try (var storage = new SavedDataStorage(directory, DataFixers.getDataFixer(), registries)) {
+            assertRestoredHistory(storage.computeIfAbsent(EditHistory.TYPE), player, other, id, pos, air, stone, dirt);
+        }
+    }
+
+    private static void assertRestoredHistory(EditHistory restored, UUID player, UUID other, Optional<Identifier> id,
+                                              BlockPos pos, BlockState air, BlockState stone, BlockState dirt) {
+        assertEquals(1, restored.undoCount(player));
+        assertEquals(1, restored.redoCount(player));
+        assertEquals(0, restored.redoCount(other));
+        assertEquals("Place second", restored.redo(player, (dimension, sample, states) -> {
+            assertEquals(Level.NETHER, dimension);
+            assertEquals(id, sample);
+            assertEquals(Map.of(pos, dirt), states);
+            return states.size();
+        }).label());
+        assertEquals("Place second", restored.undo(player, (dimension, sample, states) -> {
+            assertEquals(Map.of(pos, stone), states);
+            return states.size();
+        }).label());
+        assertEquals("Place first", restored.undo(player, (dimension, sample, states) -> {
+            assertEquals(Level.OVERWORLD, dimension);
+            assertEquals(Map.of(pos, air), states);
+            return states.size();
+        }).label());
+        assertEquals("Other player", restored.undo(other, (dimension, sample, states) -> {
+            assertEquals(Level.END, dimension);
+            assertEquals(Optional.empty(), sample);
+            return states.size();
+        }).label());
     }
 
     @Test

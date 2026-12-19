@@ -20,7 +20,6 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.commands.Commands;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -35,10 +34,13 @@ public final class ServerNetworkHandler {
                 server.execute(() -> syncPlayer(handler.player)));
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                server.execute(() -> LAST_SYNC_REQUEST_MS.remove(handler.player.getUUID())));
+                server.execute(() -> {
+                    LAST_SYNC_REQUEST_MS.remove(handler.player.getUUID());
+                    BuildSamples.confirmations().clear(handler.player.getUUID());
+                }));
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            BuildSamples.history().clearAll();
+            BuildSamples.confirmations().clearAll();
             LAST_SYNC_REQUEST_MS.clear();
         });
 
@@ -71,14 +73,14 @@ public final class ServerNetworkHandler {
         }
         var server = player.level().getServer();
         var samples = BuildSamples.registry().list(server);
-        var history = BuildSamples.history();
+        var history = BuildSamples.history(server);
         ServerPlayNetworking.send(player, new SyncSamplesPayload(
                 samples, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
     }
 
     public static void broadcastSamples(MinecraftServer server) {
         var samples = BuildSamples.registry().list(server);
-        var history = BuildSamples.history();
+        var history = BuildSamples.history(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (ServerPlayNetworking.canSend(player, SyncSamplesPayload.TYPE)) {
                 ServerPlayNetworking.send(player, new SyncSamplesPayload(
@@ -91,29 +93,23 @@ public final class ServerNetworkHandler {
         if (!ServerPlayNetworking.canSend(player, ActionFeedbackPayload.TYPE)) {
             return;
         }
-        var history = BuildSamples.history();
+        var history = BuildSamples.history(player.level().getServer());
         ServerPlayNetworking.send(player, new ActionFeedbackPayload(
                 success, message, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
     }
 
-    private static boolean hasBuildPermission(ServerPlayer player) {
-        return Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack());
-    }
-
     private static void handlePlace(ServerPlayer player, PlaceSamplePayload payload) {
-        if (!hasBuildPermission(player)) {
-            sendFeedback(player, false, "Requires game-master permission");
-            return;
-        }
         try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
             var server = player.level().getServer();
             BuildingSample sample = BuildSamples.registry().find(server, payload.sampleId())
                     .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + payload.sampleId()));
             var rules = ReplacementParser.parse(payload.rules(), sample, player.level().registryAccess());
             var transform = new SampleTransform(payload.rotation(), payload.mirror());
-            var edit = BuildEdits.place(player.level(), sample, payload.origin(), transform,
-                    rules, Optional.of(player.getUUID()));
-            BuildSamples.history().record(player.getUUID(), player.level().dimension(), edit, "Place " + sample.id());
+            var plan = BuildEdits.planPlacement(player.level(), sample, payload.origin(), transform, rules);
+            String label = "Place " + sample.id();
+            var edit = BuildSamples.confirmations().apply(player.level(), Optional.of(player.getUUID()), plan, label);
+            BuildSamples.history(server).record(player.getUUID(), player.level().dimension(), edit, label);
             sendFeedback(player, true, "Placed " + sample.id().getPath() + " (" + edit.changes().size() + " blocks)");
         } catch (IllegalArgumentException e) {
             sendFeedback(player, false, e.getMessage());
@@ -121,11 +117,8 @@ public final class ServerNetworkHandler {
     }
 
     private static void handleCapture(ServerPlayer player, CaptureSamplePayload payload) {
-        if (!hasBuildPermission(player)) {
-            sendFeedback(player, false, "Requires game-master permission");
-            return;
-        }
         try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
             var server = player.level().getServer();
             var sample = SampleCapture.capture(player.level(), payload.sampleId(), payload.category(),
                     payload.from(), payload.to());
@@ -138,15 +131,13 @@ public final class ServerNetworkHandler {
     }
 
     private static void handleHistory(ServerPlayer player, boolean redo) {
-        if (!hasBuildPermission(player)) {
-            sendFeedback(player, false, "Requires game-master permission");
-            return;
-        }
         try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
             var server = player.level().getServer();
+            var history = BuildSamples.history(server);
             EditHistory.Result result = redo
-                    ? BuildSamples.history().redo(server, player.getUUID())
-                    : BuildSamples.history().undo(server, player.getUUID());
+                    ? history.redo(server, player.getUUID())
+                    : history.undo(server, player.getUUID());
             String verb = redo ? "Redid" : "Undid";
             sendFeedback(player, true, verb + " " + result.label() + " (" + result.changedBlocks() + " blocks)");
         } catch (IllegalArgumentException e) {
