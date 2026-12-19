@@ -28,7 +28,7 @@ public final class SamplePreviewGeometry {
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (var cell : sample.cells()) {
             var position = origin.offset(transform.offset(cell.offset()));
-            var state = transform.state(Replacement.apply(rules, cell.state(), cell.role()));
+            var state = transform.state(Replacement.apply(rules, cell));
             blocks.add(new PreviewBlock(position, state));
             minX = Math.min(minX, position.getX());
             minY = Math.min(minY, position.getY());

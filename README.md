@@ -40,6 +40,13 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 - Batch layer slicing is relative to the batch origin. Red outlines also flag overlapping copies, with the later instance winning when two cells share a position. Large previews show a sampled set of block models and mark the instance anchors; placement still includes the full layout.
 - **Scatter** uses a circular area and a minimum horizontal distance between sample anchors, not between their outer edges. Increase spacing for larger props. Ground snapping finds air or replaceable vegetation over a sturdy surface within 32 blocks above or below the anchor Y and aligns the lowest non-air sample cell to it. The batch is rejected if the requested count cannot be laid out or any ground-snapped anchor has no usable surface. Change the seed or press **Reroll seed** for another arrangement; placement uses the previewed seed and rejects changed snapped heights.
 
+### 家のパーツ合成・素材配合
+
+1. `B` キーでブラウザを開き、**家を合成**を選びます。元の家は同梱の `dormer_hearth_cottage` や `hip_roof_bay_workshop` などから選べます。
+2. 屋根、方角ごとの壁・窓、Y 座標ごとの床を選び、同じカテゴリのサンプルに差し替えます。パーツは元の位置に合わせて調整されます。方角は配置時の回転・反転をかける前のものです。
+3. **素材配合**では役割または個別パーツを選び、例として `stone_bricks*60,cracked_stone_bricks*25,mossy_stone_bricks*15` を適用できます。比率の合計は100でなくても構いません。任意のシードを指定すると、同じサンプルとシードで同じ配合になります。
+4. ゴーストプレビューを開始し、右クリックまたは `V` で配置します。再利用する場合は合成画面で ID を入力して**カスタムサンプルとして保存**を選びます。合成した形状と配合済みの素材がワールドに登録されます。
+
 ## Commands
 
 | Command | Example |
@@ -69,6 +76,7 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 - `scatter <group> <center> <radius> <count> <spacing> <randomRotation> <mirror> <groundSnap> [seed <long>] [with <rules>]` accepts `category:<category>`, `tag:<keyword>` (name/category substring or exact role), `all`, or an ID. Use `scatter samples "namespace:first,namespace:second" ...` for an explicit group. The three switches are `true`/`false`; rotations are in 90° increments, and mirroring can choose X, Z, or neither. Batch size is capped at 256 instances; scatter radius is 1–128 and explicit repeat strides are at most 1024 blocks.
 - Rules are space-separated and the first applicable rule for each block wins. Use `oak_planks=spruce_planks` for specific blocks, `#minecraft:planks=minecraft:stone_bricks` for a tag, or a named family preset such as `oak_to_spruce`, `stone_brick_to_deepslate_tile`, or `clear_glass_to_blue_stained_glass`. Family presets convert corresponding wood, masonry, or glass shapes and leave unmatched parts alone.
 - During placement, use `@roof=deepslate_tile_stairs` for an exact block or `@roof=%oak_to_spruce` for a shape-preserving family replacement on that role only. Samples can have roles such as `wall`, `roof`, `frame`, `trim`, and `window`. Put a role override before the theme to give it priority. Regions do not retain sample roles after placement, so role rules and themes are not available with `swap`.
+- A placement rule such as `@wall=stone_bricks*60,cracked_stone_bricks*25,mossy_stone_bricks*15~42` applies a weighted mix. Weights are positive integers; `~42` is an optional seed (default: 0). Use `@part/wall_north=stone_bricks*2,mossy_stone_bricks*1` to target one face of a house. The mixer UI gives part mixes priority over role mixes and presets.
 - Themes: `theme_aincrad_stone_town` (アインクラッドの石造りの街), `theme_starting_city` (はじまりの街), `theme_dark_elf_castle` (ダークエルフの城), `theme_forest_village` (森の村), `theme_desert_caravan` (砂漠の宿場), `theme_snow_keep` (雪の砦), and `theme_nether_citadel` (ネザーの城塞). Themes color recognized materials by role while preserving available shapes and leaving unassigned details such as iron bars and water alone.
 - Region swaps include the matching half of a door, tall plant, or bed even if only one half is selected. Both halves must be in loaded chunks within the world border.
 - Region swaps retain block-entity data only when the replacement supports the same block-entity type (for example, oak sign to spruce sign). In Minecraft 26.3, chests and trapped chests have different block-entity types, so a chest's contents are not transferred to a trapped chest. Per-player undo/redo keeps up to 50 edits in the world save across server restarts, via `/buildsamples undo` / `/buildsamples redo` or the `Z` / `Y` hotkeys. Undo/redo refuses the entire edit if any target no longer matches the expected block type; state-only differences, such as changed fence connections, do not block it. History does not track block-entity contents or indirect neighbor drops.
@@ -87,7 +95,7 @@ The server creates `config/build-samples.json` at startup if it is missing. Rest
 }
 ```
 
-- Placement, swapping, capture, import, and undo/redo require the configured OP level (0–4) **or** creative mode when `allowCreative` is true. Set it to false to require OP permission even for creative players.
+- Placement, swapping, capture, import, saving a composition, and undo/redo require the configured OP level (0–4) **or** creative mode when `allowCreative` is true. Set it to false to require OP permission even for creative players.
 - `maxBlockVolume` (1–32768) counts the full selection, schematic dimensions, or the sample's bounding box, including empty space. Batch placement sums the sample volumes of all instances, not the empty gaps between them. A swap also cannot change more blocks than the limit after including linked halves.
 - `allowedDimensions` accepts dimension IDs such as `minecraft:overworld`; an empty list allows all dimensions. Undo/redo checks the saved edit's dimension.
 - Placement, swaps, and undo/redo respect the server's spawn protection, even when creative mode grants Build Samples permission.

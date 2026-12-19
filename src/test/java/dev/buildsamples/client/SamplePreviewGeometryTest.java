@@ -2,6 +2,7 @@ package dev.buildsamples.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.placement.SampleTransform;
@@ -21,6 +22,26 @@ class SamplePreviewGeometryTest {
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void browserAndGhostPreviewsUseTheSamePartMixRegardlessOfOrigin() {
+        var sample = new BuildingSample(Identifier.parse("build_samples:mixed_preview"), BuildingSample.Category.OTHER,
+                List.of(new BuildingSample.Cell(BlockPos.ZERO, Blocks.COBBLESTONE.defaultBlockState(), "wall", "wall_north"),
+                        new BuildingSample.Cell(BlockPos.EAST, Blocks.COBBLESTONE.defaultBlockState(), "wall", "wall_south")));
+        var state = new GhostPreviewState();
+        state.selectSample(sample, false);
+        state.materials().setMix("part/wall_north", "stone_bricks*1,mossy_stone_bricks*1~42");
+
+        var browser = SamplePreviewGeometry.resolve(sample, BlockPos.ZERO, state.transform(),
+                state.materials().buildRuleTokens(sample), null);
+        var ghost = state.resolve(new BlockPos(35, 2, -19), null);
+
+        var mixedState = browser.blocks().getFirst().state();
+        assertTrue(mixedState.is(Blocks.STONE_BRICKS) || mixedState.is(Blocks.MOSSY_STONE_BRICKS));
+        assertSame(mixedState, ghost.blocks().getFirst().state());
+        assertSame(Blocks.COBBLESTONE, browser.blocks().getLast().state().getBlock());
+        assertSame(browser.blocks().getLast().state(), ghost.blocks().getLast().state());
     }
 
     @Test

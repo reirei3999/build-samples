@@ -3,6 +3,7 @@ package dev.buildsamples.registry;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.placement.HouseComposer;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +42,7 @@ public final class SampleRegistry {
             }
             var json = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8));
             for (BuildingSample sample : BuildingSample.CODEC.listOf().parse(JsonOps.INSTANCE, json).getOrThrow()) {
-                if (samples.putIfAbsent(sample.id(), sample) != null) {
+                if (samples.putIfAbsent(sample.id(), HouseComposer.withParts(sample)) != null) {
                     throw new IllegalStateException("Duplicate built-in sample in " + path + ": " + sample.id());
                 }
             }
@@ -78,7 +79,7 @@ public final class SampleRegistry {
 
     public void register(MinecraftServer server, BuildingSample sample) {
         sample.validate().getOrThrow(IllegalArgumentException::new);
-        if (builtIns.containsKey(sample.id()) || !WorldSamples.get(server).add(sample)) {
+        if (builtIns.containsKey(sample.id()) || !WorldSamples.get(server).add(HouseComposer.withParts(sample))) {
             throw new IllegalArgumentException("Sample already exists: " + sample.id());
         }
     }

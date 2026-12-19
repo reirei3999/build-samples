@@ -3,6 +3,7 @@ package dev.buildsamples.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
+import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.registry.SampleRegistry;
@@ -34,6 +36,28 @@ class GhostPreviewAndMaterialTest {
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void restoringBrowserSelectionPreservesAnActiveCompositionButNotACanceledOne() {
+        var ghost = new GhostPreviewState();
+        var base = sample();
+        var draft = new HouseComposer.Draft(base.id(),
+                List.of(new HouseComposer.Selection("roof", Identifier.parse("test:donor"))));
+        var composed = new BuildingSample(base.id(), base.category(),
+                List.of(new BuildingSample.Cell(BlockPos.ZERO, Blocks.STONE.defaultBlockState(), "roof", "roof")));
+        ghost.selectComposition(composed, draft, true);
+
+        assertFalse(ghost.restoreBrowserSelection(base));
+        assertSame(composed, ghost.selectedSample());
+        assertSame(draft, ghost.composition());
+        assertTrue(ghost.isPreviewActive());
+
+        ghost.cancelPreview();
+        assertTrue(ghost.restoreBrowserSelection(base));
+        assertSame(base, ghost.selectedSample());
+        assertNull(ghost.composition());
+        assertFalse(ghost.isPreviewActive());
     }
 
     @Test
@@ -98,6 +122,28 @@ class GhostPreviewAndMaterialTest {
                 assertSame(Blocks.STONE_BRICKS, replaced.getBlock());
             }
         }
+    }
+
+    @Test
+    void materialMixConfigPrioritizesPartAndSkipsUnavailableScopes() {
+        var sample = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:dormer_hearth_cottage")))
+                .findFirst().orElseThrow();
+        var config = new MaterialOverrideConfig();
+        config.setMix("wall", "stone_bricks*1,cracked_stone_bricks*1");
+        config.setMix("part/wall_north", "mossy_stone_bricks*1,mossy_cobblestone*1");
+        config.setMix("part/unknown", "stone_bricks*1,cracked_stone_bricks*1");
+        config.setRoleTarget("wall", "stone");
+        var tokens = config.buildRuleTokens(sample);
+        assertEquals("@part/wall_north=mossy_stone_bricks*1,mossy_cobblestone*1", tokens.getFirst());
+        assertEquals("@wall=stone_bricks*1,cracked_stone_bricks*1", tokens.get(1));
+        assertFalse(tokens.stream().anyMatch(token -> token.contains("unknown")));
+        var rules = ReplacementParser.parse(tokens, sample, null);
+        var north = sample.cells().stream().filter(cell -> cell.part().equals("wall_north")).findFirst().orElseThrow();
+        var replaced = Replacement.apply(rules, north);
+        assertTrue(replaced.is(Blocks.MOSSY_STONE_BRICKS) || replaced.is(Blocks.MOSSY_COBBLESTONE));
+        config.reset();
+        assertTrue(config.buildRuleTokens(sample).isEmpty());
     }
 
     @Test
