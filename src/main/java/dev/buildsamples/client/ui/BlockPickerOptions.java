@@ -11,6 +11,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 final class BlockPickerOptions {
     static final String LABEL = "screen.build_samples.block_picker.";
@@ -61,11 +62,18 @@ final class BlockPickerOptions {
     private static final class RoleBlocks {
         static final List<Entry> ENTRIES = Stream.concat(
                 BuiltInRegistries.BLOCK.stream()
-                        .filter(block -> block.asItem() instanceof BlockItem item && item.getBlock() == block)
+                        .filter(RoleBlocks::isExactTarget)
                         .map(block -> entry(BuiltInRegistries.BLOCK.getKey(block).toString(), block, block.getName()))
                         .sorted(Comparator.comparing(Entry::blockId)),
                 Stream.concat(Presets.WOOD.stream(), Presets.STONE.stream())
                         .map(family -> new Entry(family.value(), family.blockId(), family.category(), family.item(),
                                 Component.translatable(LABEL + "family", family.label())))).toList();
+
+        private static boolean isExactTarget(Block block) {
+            var state = block.defaultBlockState();
+            return block.asItem() instanceof BlockItem item && item.getBlock() == block
+                    && !state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                    && !state.hasProperty(BlockStateProperties.BED_PART);
+        }
     }
 }

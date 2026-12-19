@@ -2,6 +2,7 @@ package dev.buildsamples.client.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,5 +43,17 @@ class BlockPickerOptionsTest {
         var copperStairs = BlockPickerOptions.selected(Scope.ROLE, "minecraft:weathered_cut_copper_stairs");
         assertNotNull(copperStairs);
         assertEquals(BlockPickerCategory.ROOF, copperStairs.category());
+    }
+
+    @Test
+    void exactRolePickerOmitsBlocksThatRequireOtherParts() {
+        assertNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:oak_door"));
+        assertNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:red_bed"));
+        assertNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:sunflower"));
+        assertNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:small_dripleaf"));
+        assertNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:tall_seagrass"));
+        assertNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:piston_head"));
+        assertNotNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:oak_trapdoor"));
+        assertNotNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:oak_stairs"));
     }
 }
