@@ -282,6 +282,8 @@ public record MaterialPalette(
                 tokens.add("seed=" + seedOverride);
             } else if (seedMode == VariationSeedMode.WORLD_COORDS) {
                 tokens.add("seed=world");
+            } else {
+                tokens.add("seed=random");
             }
         }
         return List.copyOf(tokens);
@@ -336,10 +338,11 @@ public record MaterialPalette(
                     }
                     continue;
                 }
-                String key = raw.substring(0, eq).toLowerCase(Locale.ROOT);
+                String rawKey = raw.substring(0, eq).toLowerCase(Locale.ROOT);
+                String key = rawKey.startsWith("@") && rawKey.length() > 1 ? rawKey.substring(1) : rawKey;
                 String val = raw.substring(eq + 1);
                 if (val.isEmpty()) {
-                    throw new IllegalArgumentException("Empty value for palette field: " + key);
+                    throw new IllegalArgumentException("Empty value for palette field: " + rawKey);
                 }
                 switch (key) {
                     case "name", "display" -> displayName = val.replace('_', ' ');
@@ -364,8 +367,8 @@ public record MaterialPalette(
                     case "seed", "seedmode", "seed_mode" -> seedMode = VariationSeedMode.fromName(val)
                             .orElseThrow(() -> new IllegalArgumentException("Unknown seed mode: " + val));
                     default -> {
-                        if (key.startsWith("@") && key.length() > 1) {
-                            extraRoles.put(key.substring(1), val);
+                        if (rawKey.startsWith("@") && rawKey.length() > 1) {
+                            extraRoles.put(key, val);
                         } else {
                             customTokens.add(raw);
                         }
