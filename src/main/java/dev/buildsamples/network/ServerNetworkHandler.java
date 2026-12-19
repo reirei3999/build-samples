@@ -44,10 +44,13 @@ public final class ServerNetworkHandler {
                 server.execute(() -> syncPlayer(handler.player)));
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                server.execute(() -> LAST_SYNC_REQUEST_MS.remove(handler.player.getUUID())));
+                server.execute(() -> {
+                    LAST_SYNC_REQUEST_MS.remove(handler.player.getUUID());
+                    BuildSamples.confirmations().clear(handler.player.getUUID());
+                }));
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-            BuildSamples.history().clearAll();
+            BuildSamples.confirmations().clearAll();
             LAST_SYNC_REQUEST_MS.clear();
         });
 
@@ -71,12 +74,14 @@ public final class ServerNetworkHandler {
 
         ServerPlayNetworking.registerGlobalReceiver(RenameSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> updateCustomSamples(context.player(), server -> {
+                    checkManagementPermission(context.player());
                     BuildSamples.registry().rename(server, payload.sampleId(), payload.newId());
                     return "Renamed " + payload.sampleId() + " to " + payload.newId();
                 })));
 
         ServerPlayNetworking.registerGlobalReceiver(DeleteSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> updateCustomSamples(context.player(), server -> {
+                    checkManagementPermission(context.player());
                     BuildSamples.registry().delete(server, payload.sampleId());
                     return "Deleted " + payload.sampleId();
                 })));
@@ -117,7 +122,7 @@ public final class ServerNetworkHandler {
         if (ServerPlayNetworking.canSend(player, CustomSampleIdsPayload.TYPE)) {
             ServerPlayNetworking.send(player, customIds);
         }
-        var history = BuildSamples.history();
+        var history = BuildSamples.history(player.level().getServer());
         ServerPlayNetworking.send(player, new SyncSamplesPayload(
                 samples, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
     }
@@ -126,29 +131,23 @@ public final class ServerNetworkHandler {
         if (!ServerPlayNetworking.canSend(player, ActionFeedbackPayload.TYPE)) {
             return;
         }
-        var history = BuildSamples.history();
+        var history = BuildSamples.history(player.level().getServer());
         ServerPlayNetworking.send(player, new ActionFeedbackPayload(
                 success, message, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
     }
 
-    private static boolean hasBuildPermission(ServerPlayer player) {
-        return Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack());
-    }
-
     private static void handlePlace(ServerPlayer player, PlaceSamplePayload payload) {
-        if (!hasBuildPermission(player)) {
-            sendFeedback(player, false, "Requires game-master permission");
-            return;
-        }
         try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
             var server = player.level().getServer();
             BuildingSample sample = BuildSamples.registry().find(server, payload.sampleId())
                     .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + payload.sampleId()));
             var rules = ReplacementParser.parse(payload.rules(), sample, player.level().registryAccess());
             var transform = new SampleTransform(payload.rotation(), payload.mirror());
-            var edit = BuildEdits.place(player.level(), sample, payload.origin(), transform,
-                    rules, Optional.of(player.getUUID()));
-            BuildSamples.history().record(player.getUUID(), player.level().dimension(), edit, "Place " + sample.id());
+            var plan = BuildEdits.planPlacement(player.level(), sample, payload.origin(), transform, rules);
+            String label = "Place " + sample.id();
+            var edit = BuildSamples.confirmations().apply(player.level(), Optional.of(player.getUUID()), plan, label);
+            BuildSamples.history(server).record(player.getUUID(), player.level().dimension(), edit, label);
             sendFeedback(player, true, "Placed " + sample.id().getPath() + " (" + edit.changes().size() + " blocks)");
         } catch (IllegalArgumentException e) {
             sendFeedback(player, false, e.getMessage());
@@ -156,11 +155,8 @@ public final class ServerNetworkHandler {
     }
 
     private static void handleCapture(ServerPlayer player, CaptureSamplePayload payload) {
-        if (!hasBuildPermission(player)) {
-            sendFeedback(player, false, "Requires game-master permission");
-            return;
-        }
         try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
             var server = player.level().getServer();
             var sample = SampleCapture.capture(player.level(), payload.sampleId(), payload.category(),
                     payload.from(), payload.to());
@@ -177,36 +173,40 @@ public final class ServerNetworkHandler {
             return;
         }
         SchematicFilesPayload response;
-        if (!hasBuildPermission(player)) {
-            response = new SchematicFilesPayload(List.of(), "Requires game-master permission");
-        } else {
-            try {
-                response = new SchematicFilesPayload(
-                        SchematicImporter.listFiles(SchematicImporter.defaultDirectory()), "");
-            } catch (IOException e) {
-                response = new SchematicFilesPayload(List.of(), "Could not list the server's schematics folder");
-            }
+        try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
+            response = new SchematicFilesPayload(
+                    SchematicImporter.listFiles(SchematicImporter.defaultDirectory()), "");
+        } catch (IllegalArgumentException e) {
+            response = new SchematicFilesPayload(List.of(), e.getMessage());
+        } catch (IOException e) {
+            response = new SchematicFilesPayload(List.of(), "Could not list the server's schematics folder");
         }
         ServerPlayNetworking.send(player, response);
     }
 
     private static void handleImport(ServerPlayer player, ImportSamplePayload payload) {
         updateCustomSamples(player, server -> {
+            var config = BuildSamples.config();
+            config.checkPermission(player.createCommandSourceStack());
+            config.checkDimension(player.level().dimension().identifier());
             if (payload.sampleId().getPath().isEmpty()) {
                 throw new IllegalArgumentException("Sample name cannot be empty");
             }
             var file = SchematicImporter.resolveFile(SchematicImporter.defaultDirectory(), payload.filename());
-            var sample = SchematicImporter.importFile(file, payload.sampleId(), payload.category());
+            var sample = SchematicImporter.importFile(file, payload.sampleId(), payload.category(), config.maxBlockVolume());
             BuildSamples.registry().register(server, sample);
             return "Imported " + sample.id() + " (" + sample.cells().size() + " blocks)";
         });
     }
 
-    private static void updateCustomSamples(ServerPlayer player, SampleUpdate update) {
-        if (!hasBuildPermission(player)) {
-            sendFeedback(player, false, "Requires game-master permission");
-            return;
+    private static void checkManagementPermission(ServerPlayer player) {
+        if (!Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack())) {
+            throw new IllegalArgumentException("Requires game-master permission");
         }
+    }
+
+    private static void updateCustomSamples(ServerPlayer player, SampleUpdate update) {
         try {
             var server = player.level().getServer();
             String message = update.apply(server);
@@ -220,15 +220,13 @@ public final class ServerNetworkHandler {
     }
 
     private static void handleHistory(ServerPlayer player, boolean redo) {
-        if (!hasBuildPermission(player)) {
-            sendFeedback(player, false, "Requires game-master permission");
-            return;
-        }
         try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
             var server = player.level().getServer();
+            var history = BuildSamples.history(server);
             EditHistory.Result result = redo
-                    ? BuildSamples.history().redo(server, player.getUUID())
-                    : BuildSamples.history().undo(server, player.getUUID());
+                    ? history.redo(server, player.getUUID())
+                    : history.undo(server, player.getUUID());
             String verb = redo ? "Redid" : "Undid";
             sendFeedback(player, true, verb + " " + result.label() + " (" + result.changedBlocks() + " blocks)");
         } catch (IllegalArgumentException e) {

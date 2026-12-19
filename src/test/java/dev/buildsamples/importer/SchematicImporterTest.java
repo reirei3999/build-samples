@@ -199,6 +199,17 @@ class SchematicImporterTest {
                 .getMessage().contains("1 to 32768"));
     }
 
+    @Test
+    void checksFullSchematicVolumeBeforeDiscardingAir() throws IOException {
+        var tag = sponge(3, 10, 1, 1, Map.of("minecraft:stone", 0, "minecraft:air", 1),
+                new byte[]{0, 1, 1, 1, 1, 1, 1, 1, 1, 1});
+        var path = directory.resolve("sparse.schem");
+        NbtIo.writeCompressed(tag, path);
+        assertEquals(1, SchematicImporter.importFile(path, ID, Category.OTHER, 10).cells().size());
+        assertEquals("Schematic volume exceeds 9 blocks", assertThrows(IllegalArgumentException.class,
+                () -> SchematicImporter.importFile(path, ID, Category.OTHER, 9)).getMessage());
+    }
+
     private BuildingSample read(String file, CompoundTag tag, boolean gzip, Category category) throws IOException {
         Path path = directory.resolve(file);
         if (gzip) {
