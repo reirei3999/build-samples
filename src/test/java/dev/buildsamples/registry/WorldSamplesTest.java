@@ -31,6 +31,27 @@ class WorldSamplesTest {
     }
 
     @Test
+    void savedSampleRemainsPlaceableWhenAnUpdateAddsTheSameBuiltInId(@TempDir Path dir) {
+        var id = Identifier.parse("build_samples:aincrad_gable_roof");
+        var savedSample = new BuildingSample(id, BuildingSample.Category.ROOF, List.of(
+                new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_PLANKS.defaultBlockState(), "roof")));
+        var registries = HolderLookup.Provider.create(Stream.of(BuiltInRegistries.BLOCK));
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            assertTrue(storage.computeIfAbsent(WorldSamples.TYPE).add(savedSample));
+            storage.saveAndJoin();
+        }
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            var saved = storage.computeIfAbsent(WorldSamples.TYPE);
+            var registry = SampleRegistry.loadBuiltIns();
+            assertTrue(registry.builtIns().stream().anyMatch(sample -> sample.id().equals(id)));
+            assertEquals(savedSample, registry.findForWorld(saved, id).orElseThrow());
+            assertEquals(List.of(savedSample), registry.listForWorld(saved).stream()
+                    .filter(sample -> sample.id().equals(id)).toList());
+            assertTrue(registry.findForWorld(saved, Identifier.parse("build_samples:stone_wall")).isPresent());
+        }
+    }
+
+    @Test
     void sampleWithRolesAndBlockPropertiesSurvivesAWorldStorageReopen(@TempDir Path dir) {
         var id = Identifier.parse("test:custom_roof");
         var stairs = Blocks.OAK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
