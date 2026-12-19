@@ -267,10 +267,11 @@ final class MaterialPaletteScreen extends Screen {
     private void openEditorFromCurrentOrSelected() {
         var current = GhostPreviewState.get().materials();
         String id = resolveIdFromInput();
+        String draftId = id.isEmpty() ? "draft" : id;
+        loadDraft(current.toPalette(draftId, nameInput.isBlank() ? draftId : nameInput.strip()));
         if (id.isEmpty()) {
-            id = "town_palette";
+            nameInput = "";
         }
-        loadDraft(current.toPalette(id, nameInput.isBlank() ? id : nameInput.strip()));
         editorMode = true;
         rebuildWidgets();
     }
