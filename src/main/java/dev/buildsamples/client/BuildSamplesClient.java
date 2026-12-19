@@ -113,6 +113,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
             return;
         }
         var state = GhostPreviewState.get();
+        state.ensureCaptureDimension(mc.level.dimension());
 
         while (keyOpenBrowser.consumeClick()) {
             mc.gui.setScreen(new SampleBrowserScreen(false));
@@ -128,7 +129,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
 
         while (keyCapturePos.consumeClick()) {
             BlockPos target = targetBlockOrFeet(mc);
-            int corner = state.cycleCaptureCorner(target);
+            int corner = state.cycleCaptureCorner(target, mc.level.dimension());
             ClientSampleStore.get().showClientNotice(true,
                     "Capture Pos" + corner + " set: " + target.toShortString());
         }

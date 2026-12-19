@@ -398,8 +398,8 @@ public final class SampleBrowserScreen extends Screen {
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.capture.set_pos1"),
                 btn -> {
-                    if (minecraft != null && minecraft.player != null) {
-                        state.setCapturePos1(minecraft.player.blockPosition());
+                    if (minecraft != null && minecraft.player != null && minecraft.level != null) {
+                        state.setCapturePos1(minecraft.player.blockPosition(), minecraft.level.dimension());
                         captureError = "";
                         rebuildWidgets();
                     }
@@ -408,8 +408,8 @@ public final class SampleBrowserScreen extends Screen {
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.capture.set_pos2"),
                 btn -> {
-                    if (minecraft != null && minecraft.player != null) {
-                        state.setCapturePos2(minecraft.player.blockPosition());
+                    if (minecraft != null && minecraft.player != null && minecraft.level != null) {
+                        state.setCapturePos2(minecraft.player.blockPosition(), minecraft.level.dimension());
                         captureError = "";
                         rebuildWidgets();
                     }
@@ -474,6 +474,9 @@ public final class SampleBrowserScreen extends Screen {
 
     private void submitCapture() {
         var state = GhostPreviewState.get();
+        if (minecraft != null && minecraft.level != null) {
+            state.ensureCaptureDimension(minecraft.level.dimension());
+        }
         BlockPos p1 = state.capturePos1();
         BlockPos p2 = state.capturePos2();
         if (p1 == null || p2 == null) {

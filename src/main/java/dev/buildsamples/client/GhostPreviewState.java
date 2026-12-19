@@ -9,6 +9,8 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -34,6 +36,7 @@ public final class GhostPreviewState {
 
     private BlockPos capturePos1;
     private BlockPos capturePos2;
+    private ResourceKey<Level> captureDimension;
 
     // Cached preview geometry
     private BuildingSample cachedSample;
@@ -170,26 +173,62 @@ public final class GhostPreviewState {
         return capturePos2;
     }
 
+    public ResourceKey<Level> captureDimension() {
+        return captureDimension;
+    }
+
+    public void ensureCaptureDimension(ResourceKey<Level> currentDimension) {
+        if (captureDimension != null && currentDimension != null && !captureDimension.equals(currentDimension)) {
+            clearCaptureSelection();
+        }
+    }
+
     public void setCapturePos1(BlockPos pos) {
+        setCapturePos1(pos, captureDimension);
+    }
+
+    public void setCapturePos1(BlockPos pos, ResourceKey<Level> dimension) {
+        if (dimension != null && captureDimension != null && !captureDimension.equals(dimension)) {
+            capturePos2 = null;
+        }
         this.capturePos1 = pos == null ? null : pos.immutable();
+        this.captureDimension = pos == null && capturePos2 == null ? null : dimension;
     }
 
     public void setCapturePos2(BlockPos pos) {
+        setCapturePos2(pos, captureDimension);
+    }
+
+    public void setCapturePos2(BlockPos pos, ResourceKey<Level> dimension) {
+        if (dimension != null && captureDimension != null && !captureDimension.equals(dimension)) {
+            capturePos1 = null;
+        }
         this.capturePos2 = pos == null ? null : pos.immutable();
+        this.captureDimension = pos == null && capturePos1 == null ? null : dimension;
     }
 
     public void clearCaptureSelection() {
         this.capturePos1 = null;
         this.capturePos2 = null;
+        this.captureDimension = null;
     }
 
     public int cycleCaptureCorner(BlockPos pos) {
-        if (capturePos1 == null || capturePos2 != null) {
+        return cycleCaptureCorner(pos, captureDimension);
+    }
+
+    public int cycleCaptureCorner(BlockPos pos, ResourceKey<Level> dimension) {
+        if (capturePos1 == null || capturePos2 != null
+                || (dimension != null && captureDimension != null && !captureDimension.equals(dimension))) {
             capturePos1 = pos.immutable();
             capturePos2 = null;
+            captureDimension = dimension;
             return 1;
         }
         capturePos2 = pos.immutable();
+        if (dimension != null) {
+            captureDimension = dimension;
+        }
         return 2;
     }
 
