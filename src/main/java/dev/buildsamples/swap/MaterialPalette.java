@@ -26,10 +26,19 @@ public record MaterialPalette(
         Map<String, String> extraRoles,
         String customRules,
         WeatheringMode weathering,
-        VariationSeedMode seedMode) {
+        VariationSeedMode seedMode,
+        String roofFamily) {
 
     public static final Pattern VALID_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
     public static final List<String> CORE_ROLES = List.of("wall", "roof", "frame", "trim", "floor", "glass", "foliage");
+
+    public MaterialPalette(String id, String displayName, String themePreset, String wood, String stone,
+                           String wall, String roof, String frame, String trim, String floor, String glass,
+                           String foliage, Map<String, String> extraRoles, String customRules,
+                           WeatheringMode weathering, VariationSeedMode seedMode) {
+        this(id, displayName, themePreset, wood, stone, wall, roof, frame, trim, floor, glass, foliage, extraRoles,
+                customRules, weathering, seedMode, null);
+    }
 
     public MaterialPalette {
         id = validateId(id);
@@ -42,6 +51,11 @@ public record MaterialPalette(
         stone = normalize(stone);
         wall = normalize(wall);
         roof = normalize(roof);
+        roofFamily = normalize(roofFamily);
+        if (roofFamily == null && roof != null && MaterialPresets.roofRoleToken("roof", roof).isPresent()) {
+            roofFamily = roof;
+            roof = null;
+        }
         frame = normalize(frame);
         trim = normalize(trim);
         floor = normalize(floor);
@@ -92,13 +106,13 @@ public record MaterialPalette(
         return new MaterialPalette(
                 newId, newDisplayName, themePreset, wood, stone,
                 wall, roof, frame, trim, floor, glass, foliage,
-                extraRoles, customRules, weathering, seedMode);
+                extraRoles, customRules, weathering, seedMode, roofFamily);
     }
 
     public String coreRole(String role) {
         return switch (role) {
             case "wall" -> wall;
-            case "roof" -> roof;
+            case "roof" -> roof == null ? roofFamily : roof;
             case "frame" -> frame;
             case "trim" -> trim;
             case "floor" -> floor;
@@ -201,7 +215,10 @@ public record MaterialPalette(
             if (!sampleRoles.contains(role)) {
                 continue;
             }
-            if (woodSet.contains(target)) {
+            var roofToken = MaterialPresets.roofRoleToken(role, target);
+            if (roofToken.isPresent()) {
+                tokens.add(roofToken.get());
+            } else if (woodSet.contains(target)) {
                 for (String source : roleWood.getOrDefault(role, Set.of())) {
                     if (!source.equals(target)) {
                         tokens.add("@" + role + "=%" + source + "_to_" + target);
@@ -230,6 +247,10 @@ public record MaterialPalette(
             }
         }
 
+        if (sampleRoles.contains("roof")) {
+            MaterialPresets.roofRoleToken("roof", roofFamily).ifPresent(tokens::add);
+        }
+
         if (!customRules.isEmpty()) {
             for (String token : customRules.split("\\s+")) {
                 if (token.isEmpty()) {
@@ -247,14 +268,14 @@ public record MaterialPalette(
 
         if (wood != null && woodSet.contains(wood)) {
             for (String source : allWood) {
-                if (!source.equals(wood)) {
+                if (!source.equals(wood) || themePreset != null) {
                     tokens.add(source + "_to_" + wood);
                 }
             }
         }
         if (stone != null && stoneSet.contains(stone)) {
             for (String source : allStone) {
-                if (!source.equals(stone)) {
+                if (!source.equals(stone) || themePreset != null) {
                     tokens.add(source + "_to_" + stone);
                 }
             }
@@ -294,6 +315,7 @@ public record MaterialPalette(
         if (themePreset != null) parts.add("theme=" + themePreset.replaceFirst("^theme_", ""));
         if (wall != null) parts.add("wall=" + wall);
         if (roof != null) parts.add("roof=" + roof);
+        if (roofFamily != null) parts.add("roof_family=" + roofFamily);
         if (frame != null) parts.add("frame=" + frame);
         if (trim != null) parts.add("trim=" + trim);
         if (floor != null) parts.add("floor=" + floor);
@@ -314,6 +336,7 @@ public record MaterialPalette(
         String stone = null;
         String wall = null;
         String roof = null;
+        String roofFamily = null;
         String frame = null;
         String trim = null;
         String floor = null;
@@ -357,6 +380,7 @@ public record MaterialPalette(
                     case "stone" -> stone = val;
                     case "wall" -> wall = val;
                     case "roof" -> roof = val;
+                    case "roof_family" -> roofFamily = val;
                     case "frame" -> frame = val;
                     case "trim" -> trim = val;
                     case "floor" -> floor = val;
@@ -379,7 +403,7 @@ public record MaterialPalette(
         return new MaterialPalette(
                 id, displayName, themePreset, wood, stone,
                 wall, roof, frame, trim, floor, glass, foliage,
-                extraRoles, String.join(" ", customTokens), weathering, seedMode);
+                extraRoles, String.join(" ", customTokens), weathering, seedMode, roofFamily);
     }
 
     private static String normalize(String value) {

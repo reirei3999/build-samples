@@ -1,6 +1,8 @@
 package dev.buildsamples.client.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.client.ui.SampleBrowserScreen.BrowseColumnLayout;
@@ -8,9 +10,22 @@ import dev.buildsamples.client.ui.SampleBrowserScreen.BrowsePanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.CapturePanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.PreviewPanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.RolePickerPage;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SampleBrowserLayoutTest {
+    @Test
+    void materialSteppersCycleInBothDirectionsThroughDefault() {
+        var options = List.of("spruce", "dark_oak", "copper");
+        assertEquals("spruce", SampleBrowserScreen.stepOption(options, null, 1));
+        assertEquals("dark_oak", SampleBrowserScreen.stepOption(options, "spruce", 1));
+        assertNull(SampleBrowserScreen.stepOption(options, "copper", 1));
+        assertEquals("copper", SampleBrowserScreen.stepOption(options, null, -1));
+        assertEquals("dark_oak", SampleBrowserScreen.stepOption(options, "copper", -1));
+        assertNull(SampleBrowserScreen.stepOption(options, "spruce", -1));
+        assertEquals("copper", SampleBrowserScreen.stepOption(options, "minecraft:red_wool", -1));
+    }
+
     @Test
     void compact427By240LayoutReservesInspectorSpaceForRolePickers() {
         int inspectorStart = 34;
@@ -20,6 +35,24 @@ class SampleBrowserLayoutTest {
         assertEquals(inspectorStart, layout.inspectorY());
         assertEquals(gridStart + layout.gridHeight() + 4, layout.selectionToolbarY());
         assertEquals(232, layout.selectionToolbarY() + buttonHeight);
+    }
+
+    @Test
+    void compactInspectorPagesFitFiveSteppersAndKeepToolRowsReachable() {
+        int height = 240;
+        int inspectorTop = 34;
+        int stepperHeight = 14;
+        int buttonHeight = 16;
+        int rowStep = buttonHeight + 2;
+        int middleTop = inspectorTop + 25;
+        int middleBottom = height - 8 - 5 - 18 - 2 - buttonHeight - 3 - buttonHeight - 4;
+        int globalHeight = middleBottom - rowStep - middleTop;
+
+        assertTrue(SampleBrowserScreen.needsInspectorPages(globalHeight, rowStep, stepperHeight, true));
+        assertTrue(5 * (stepperHeight + 2) <= globalHeight);
+        assertTrue(3 * rowStep <= globalHeight);
+        assertFalse(SampleBrowserScreen.needsInspectorPages(5 * (stepperHeight + 2) + 3 * rowStep,
+                rowStep, stepperHeight, true));
     }
 
     @Test

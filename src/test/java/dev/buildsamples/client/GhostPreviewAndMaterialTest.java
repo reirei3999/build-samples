@@ -15,22 +15,29 @@ import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.MaterialPaletteStore;
+import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.OptionalInt;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class GhostPreviewAndMaterialTest {
     @BeforeAll
@@ -123,6 +130,117 @@ class GhostPreviewAndMaterialTest {
                 assertSame(Blocks.STONE_BRICKS, replaced.getBlock());
             }
         }
+    }
+
+    @Test
+    void roofFamilyStepsKeepExactOverridesThroughPaletteRoundTrip() {
+        var cell = new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_STAIRS.defaultBlockState(), "roof");
+        var sample = new BuildingSample(Identifier.parse("build_samples:roof_override"), BuildingSample.Category.ROOF,
+                List.of(cell));
+        var config = new MaterialOverrideConfig();
+        config.setRoofFamily("spruce");
+        config.setRoleTarget("roof", "minecraft:iron_block");
+        config.setRoofFamily("dark_oak");
+
+        var palette = config.toPalette("roof_override", "Roof Override");
+        var saved = MaterialPaletteStore.fromJson(MaterialPaletteStore.toJson(palette), palette.id());
+        var loaded = new MaterialOverrideConfig();
+        loaded.applyPalette(saved);
+        for (var tokens : List.of(config.buildRuleTokens(sample), saved.toRuleTokens(sample, null),
+                loaded.buildRuleTokens(sample))) {
+            assertSame(Blocks.IRON_BLOCK, Replacement.apply(ReplacementParser.parse(tokens, sample, null), cell).getBlock());
+        }
+        loaded.setRoleTarget("roof", null);
+        assertEquals("dark_oak", loaded.roofFamily());
+        var rules = ReplacementParser.parse(loaded.buildRuleTokens(sample), sample, null);
+        assertSame(Blocks.DARK_OAK_STAIRS, Replacement.apply(rules, cell).getBlock());
+    }
+
+    @Test
+    void savedRoofFamilyKeepsPriorityOverAnOverlappingCustomRule(@TempDir Path directory) throws IOException {
+        var cell = new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_STAIRS.defaultBlockState(), "roof");
+        var sample = new BuildingSample(Identifier.parse("build_samples:roof_precedence"), BuildingSample.Category.ROOF,
+                List.of(cell));
+        var config = new MaterialOverrideConfig();
+        config.setRoofFamily("dark_oak");
+        config.setCustomRules("minecraft:spruce_stairs=minecraft:iron_block");
+        var palette = config.toPalette("roof_precedence", "Roof Precedence");
+        var store = new MaterialPaletteStore(directory);
+        store.save(palette);
+        var loaded = new MaterialOverrideConfig();
+        loaded.applyPalette(store.find(palette.id()).orElseThrow());
+
+        for (var rules : List.of(ReplacementParser.parse(config.buildRuleTokens(sample), sample, null),
+                ReplacementParser.parse(loaded.buildRuleTokens(sample), sample, null),
+                ReplacementParser.parse(List.of("palette:" + palette.id()), sample, null, store))) {
+            assertSame(Blocks.DARK_OAK_STAIRS, Replacement.apply(rules, cell).getBlock());
+        }
+    }
+
+    @Test
+    void materialFamiliesChangeRoofShapesAndKeepExactRoleOverrides() {
+        var sample = new BuildingSample(Identifier.parse("build_samples:test_steppers"), BuildingSample.Category.ROOF,
+                List.of(
+                        new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_STAIRS.defaultBlockState()
+                                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST), "roof"),
+                        new BuildingSample.Cell(BlockPos.ZERO.east(), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState(), "roof"),
+                        new BuildingSample.Cell(BlockPos.ZERO.north(), Blocks.STONE_BRICK_WALL.defaultBlockState(), "wall"),
+                        new BuildingSample.Cell(BlockPos.ZERO.south(), Blocks.OAK_WOOD.defaultBlockState(), "frame"),
+                        new BuildingSample.Cell(BlockPos.ZERO.west(), Blocks.DEEPSLATE_TILES.defaultBlockState(), "roof")));
+        var config = new MaterialOverrideConfig();
+        config.setWoodTarget("bamboo");
+        config.setStoneTarget("mud_brick");
+
+        for (String family : MaterialPresets.roofFamilies()) {
+            assertTrue(MaterialPresets.roofFamilyIcon(family).isPresent(), family);
+        }
+        config.setRoleTarget("roof", "copper");
+        var palette = config.toPalette("test", "Test");
+        for (var tokens : List.of(config.buildRuleTokens(sample), palette.toRuleTokens(sample, null))) {
+            var rules = ReplacementParser.parse(tokens, sample, null);
+            var replaced = sample.cells().stream().map(cell -> Replacement.apply(rules, cell)).toList();
+            assertEquals(Identifier.withDefaultNamespace("cut_copper_stairs"),
+                    BuiltInRegistries.BLOCK.getKey(replaced.get(0).getBlock()));
+            assertEquals(Direction.WEST, replaced.get(0).getValue(BlockStateProperties.HORIZONTAL_FACING));
+            assertEquals(Identifier.withDefaultNamespace("cut_copper_slab"),
+                    BuiltInRegistries.BLOCK.getKey(replaced.get(1).getBlock()));
+            assertSame(Blocks.MUD_BRICK_WALL, replaced.get(2).getBlock());
+            assertSame(Blocks.BAMBOO_BLOCK, replaced.get(3).getBlock());
+        }
+
+        config.setRoleTarget("roof", "terracotta");
+        var rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        assertSame(sample.cells().getFirst().state(), Replacement.apply(rules, sample.cells().getFirst()));
+        assertSame(Blocks.TERRACOTTA, Replacement.apply(rules, sample.cells().getLast()).getBlock());
+        config.setRoleTarget("roof", "minecraft:iron_block");
+        rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        assertSame(Blocks.IRON_BLOCK, Replacement.apply(rules, sample.cells().getFirst()).getBlock());
+
+        config.setThemePreset("theme_forest_village");
+        config.setWoodTarget("oak");
+        config.setStoneTarget("stone_brick");
+        rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        assertSame(Blocks.STONE_BRICK_WALL, Replacement.apply(rules, sample.cells().get(2)).getBlock());
+        assertSame(Blocks.OAK_WOOD, Replacement.apply(rules, sample.cells().get(3)).getBlock());
+    }
+
+    @Test
+    void spruceRoofPreservesTheDarkElfSpireWallTip() {
+        var sample = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:dark_elf_spire")))
+                .findFirst().orElseThrow();
+        var config = new MaterialOverrideConfig();
+        config.setRoofFamily("spruce");
+        var rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        var tips = sample.cells().stream().filter(cell -> "roof".equals(cell.role())
+                && cell.state().is(Blocks.POLISHED_BLACKSTONE_BRICK_WALL)).toList();
+        assertEquals(3, tips.size());
+        for (var tip : tips) {
+            assertSame(tip.state(), Replacement.apply(rules, tip));
+        }
+        var tile = sample.cells().stream().filter(cell -> "roof".equals(cell.role())
+                && cell.state().is(Blocks.DEEPSLATE_TILES)).findFirst().orElseThrow();
+        assertSame(Blocks.SPRUCE_PLANKS, Replacement.apply(rules, tile).getBlock());
     }
 
     @Test

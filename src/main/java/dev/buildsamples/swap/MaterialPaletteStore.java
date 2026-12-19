@@ -136,6 +136,7 @@ public final class MaterialPaletteStore {
         dto.stone = palette.stone();
         dto.wall = palette.wall();
         dto.roof = palette.roof();
+        dto.roofFamily = palette.roofFamily();
         dto.frame = palette.frame();
         dto.trim = palette.trim();
         dto.floor = palette.floor();
@@ -161,7 +162,7 @@ public final class MaterialPaletteStore {
                 id, dto.displayName, dto.themePreset, dto.wood, dto.stone,
                 dto.wall, dto.roof, dto.frame, dto.trim, dto.floor, dto.glass, dto.foliage,
                 dto.extraRoles == null ? Map.of() : dto.extraRoles,
-                dto.customRules, weathering, seedMode);
+                dto.customRules, weathering, seedMode, dto.roofFamily);
     }
 
     private MaterialPalette readFile(Path file, String fallbackId) throws IOException {
@@ -187,6 +188,7 @@ public final class MaterialPaletteStore {
         String stone;
         String wall;
         String roof;
+        String roofFamily;
         String frame;
         String trim;
         String floor;

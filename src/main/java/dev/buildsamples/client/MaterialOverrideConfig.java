@@ -17,6 +17,7 @@ public final class MaterialOverrideConfig {
     private String themePreset;
     private String woodTarget;
     private String stoneTarget;
+    private String roofFamily;
     private final Map<String, String> roleTargets = new LinkedHashMap<>();
     private final Map<String, String> mixes = new LinkedHashMap<>();
     private String customRules = "";
@@ -56,12 +57,25 @@ public final class MaterialOverrideConfig {
         this.stoneTarget = normalize(stoneTarget);
     }
 
+    public String roofFamily() {
+        return roofFamily;
+    }
+
+    public void setRoofFamily(String family) {
+        roofFamily = normalize(family);
+    }
+
     public Map<String, String> roleTargets() {
         return Map.copyOf(roleTargets);
     }
 
     public String roleTarget(String role) {
-        return roleTargets.get(role);
+        String target = roleTargets.get(role);
+        return target == null && "roof".equals(role) ? roofFamily : target;
+    }
+
+    public String roofOverride() {
+        return roleTargets.get("roof");
     }
 
     public void setRoleTarget(String role, String target) {
@@ -140,6 +154,7 @@ public final class MaterialOverrideConfig {
         this.themePreset = palette.themePreset();
         this.woodTarget = palette.wood();
         this.stoneTarget = palette.stone();
+        this.roofFamily = palette.roofFamily();
         palette.allRoleTargets().forEach(this::setRoleTarget);
         this.customRules = palette.customRules();
         this.weatheringMode = palette.weathering();
@@ -169,7 +184,8 @@ public final class MaterialOverrideConfig {
                 extraRoles,
                 customRules,
                 weatheringMode,
-                variationSeedMode);
+                variationSeedMode,
+                roofFamily);
     }
 
     public void reset() {
@@ -177,6 +193,7 @@ public final class MaterialOverrideConfig {
         themePreset = null;
         woodTarget = null;
         stoneTarget = null;
+        roofFamily = null;
         roleTargets.clear();
         mixes.clear();
         customRules = "";
@@ -186,7 +203,7 @@ public final class MaterialOverrideConfig {
     }
 
     public boolean hasAnyOverrides() {
-        return activePaletteId != null || themePreset != null || woodTarget != null || stoneTarget != null
+        return activePaletteId != null || themePreset != null || woodTarget != null || stoneTarget != null || roofFamily != null
                 || !roleTargets.isEmpty() || !mixes.isEmpty() || !customRules.isEmpty() || weatheringMode.isEnabled();
     }
 
@@ -293,7 +310,10 @@ public final class MaterialOverrideConfig {
             if (!sampleRoles.contains(role)) {
                 continue;
             }
-            if (woodSet.contains(target)) {
+            var roofToken = MaterialPresets.roofRoleToken(role, target);
+            if (roofToken.isPresent()) {
+                tokens.add(roofToken.get());
+            } else if (woodSet.contains(target)) {
                 for (String source : roleWoodFamilies.getOrDefault(role, Set.of())) {
                     tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
@@ -312,6 +332,10 @@ public final class MaterialOverrideConfig {
             } else {
                 tokens.add("@" + role + "=" + target);
             }
+        }
+
+        if (sampleRoles.contains("roof")) {
+            MaterialPresets.roofRoleToken("roof", roofFamily).ifPresent(tokens::add);
         }
 
         // Optional custom rules (evaluated before global presets & theme so explicit rules win;
@@ -335,7 +359,7 @@ public final class MaterialOverrideConfig {
         // Global wood preset
         if (woodTarget != null && woodSet.contains(woodTarget)) {
             for (String source : allWoodFamilies) {
-                if (!source.equals(woodTarget)) {
+                if (!source.equals(woodTarget) || themePreset != null) {
                     tokens.add(source + "_to_" + woodTarget);
                 }
             }
@@ -344,7 +368,7 @@ public final class MaterialOverrideConfig {
         // Global stone preset
         if (stoneTarget != null && stoneSet.contains(stoneTarget)) {
             for (String source : allStoneFamilies) {
-                if (!source.equals(stoneTarget)) {
+                if (!source.equals(stoneTarget) || themePreset != null) {
                     tokens.add(source + "_to_" + stoneTarget);
                 }
             }
@@ -396,6 +420,9 @@ public final class MaterialOverrideConfig {
         }
         if (stoneTarget != null) {
             parts.add("Stone:" + stoneTarget);
+        }
+        if (roofFamily != null) {
+            parts.add("Roof:" + roofFamily);
         }
         roleTargets.forEach((role, target) -> parts.add("@" + role + ":" + target));
         mixes.keySet().forEach(scope -> parts.add("@" + scope));

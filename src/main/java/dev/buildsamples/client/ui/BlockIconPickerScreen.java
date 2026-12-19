@@ -359,7 +359,7 @@ final class BlockIconPickerScreen extends Screen {
                 graphics.outline(x + 1, y + 1, CELL - 2, CELL - 2, chosen ? 0xFF8AE1A6 : 0xFFCCD9ED);
             }
             graphics.item(icon, x + (CELL - 16) / 2, y + (CELL - 16) / 2);
-            if (scope == Scope.ROLE && !entry.value().equals(entry.blockId())) {
+            if ((scope == Scope.ROLE || scope == Scope.ROOF) && !entry.value().equals(entry.blockId())) {
                 graphics.fill(x + CELL - 6, y + 2, x + CELL - 2, y + 6, 0xFFFFCB73);
             }
             if (isHovered()) {

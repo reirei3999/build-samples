@@ -8,8 +8,11 @@ import dev.buildsamples.client.ClientNetworkHandler;
 import dev.buildsamples.client.ClientSampleStore;
 import dev.buildsamples.client.GhostPreviewState;
 import dev.buildsamples.client.GhostPreviewState.PreviewSnapshot;
+import dev.buildsamples.client.MaterialOverrideConfig;
 import dev.buildsamples.client.SamplePreviewGeometry;
 import dev.buildsamples.client.ui.BlockPickerOptions.Scope;
+import dev.buildsamples.swap.MaterialPalette;
+import dev.buildsamples.swap.MaterialPaletteStore;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.VariationSeedMode;
 import dev.buildsamples.swap.WeatheringMode;
@@ -20,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -56,10 +60,13 @@ public final class SampleBrowserScreen extends Screen {
     private String searchQuery = "";
     private int scrollOffset;
     private int rolePage;
+    private boolean showInspectorTools;
+    private int inspectorToggleWidth;
     private long lastCardClickMs;
     private Identifier lastClickedId;
     private PreviewPanelLayout previewLayout;
     private PreviewSnapshot previewSnapshot;
+    private List<MaterialPalette> savedPalettes;
     private SamplePreviewCamera previewCamera = SamplePreviewCamera.DEFAULT;
     private boolean previewDragging;
     private boolean previewAutoRotate;
@@ -205,6 +212,7 @@ public final class SampleBrowserScreen extends Screen {
     @Override
     public void removed() {
         saveViewState();
+        savedPalettes = null;
         previewDragging = false;
         lastPreviewFrameNanos = 0;
         super.removed();
@@ -393,9 +401,28 @@ public final class SampleBrowserScreen extends Screen {
 
         // Middle controls start cleanly below the 2-line sample header
         int curY = insY + (compact ? 25 : 34);
+        var materials = state.materials();
+        boolean showTools = true;
+        inspectorToggleWidth = 0;
+        if (previewLayout != null) {
+            var palettes = savedPalettes();
+            int stepperHeight = compact ? 14 : btnH;
+            if (needsInspectorPages(maxGlobalY - curY, rowStep, stepperHeight, !palettes.isEmpty())) {
+                showTools = showInspectorTools;
+                inspectorToggleWidth = 58;
+                var label = materialLabel(showTools ? "inspector_materials" : "inspector_tools");
+                addRenderableWidget(Button.builder(label, button -> {
+                    showInspectorTools = !showInspectorTools;
+                    rebuildWidgets();
+                }).bounds(insX + insW - pad - inspectorToggleWidth, insY + pad, inspectorToggleWidth, btnH).build());
+            }
+            if (inspectorToggleWidth == 0 || !showTools) {
+                curY = addPreviewMaterialSteppers(materials, palettes, insX + pad, curY, btnW, stepperHeight);
+            }
+        }
 
         // Transform row 1: Rotate + Mirror
-        if (curY + btnH <= maxMidY) {
+        if (showTools && curY + btnH <= maxGlobalY) {
             addRenderableWidget(Button.builder(
                     Component.literal(Component.translatable("screen.build_samples.rotate").getString()
                             + ":" + GhostPreviewState.rotationLabel(state.rotation())),
@@ -415,7 +442,7 @@ public final class SampleBrowserScreen extends Screen {
         }
 
         // Transform row 2: Grid Snap + Reset Transform
-        if (curY + btnH <= maxMidY) {
+        if (showTools && curY + btnH + 2 <= maxGlobalY) {
             addRenderableWidget(Button.builder(
                     Component.literal(Component.translatable("screen.build_samples.snap").getString()
                             + ":" + state.gridSnap() + "x"),
@@ -433,30 +460,27 @@ public final class SampleBrowserScreen extends Screen {
             curY += rowStep + 2;
         }
 
-        var materials = state.materials();
+        if (previewLayout == null) {
+            if (curY + btnH <= maxGlobalY) {
+                addMaterialSlot(materialLabel("theme"), Scope.THEME, materials.themePreset(), materials::setThemePreset,
+                        insX + pad, curY, btnW, btnH);
+                curY += rowStep;
+            }
 
-        var themeLabel = Component.translatable("screen.build_samples.theme");
-        var woodLabel = Component.translatable("screen.build_samples.wood");
-        var stoneLabel = Component.translatable("screen.build_samples.stone");
-        if (curY + btnH <= maxGlobalY) {
-            addMaterialSlot(themeLabel, Scope.THEME, materials.themePreset(), materials::setThemePreset,
-                    insX + pad, curY, btnW, btnH);
-            curY += rowStep;
-        }
-
-        int bulkRows = bulkMaterialRows(compact, maxGlobalY - curY, btnH, rowStep);
-        if (bulkRows > 0) {
-            boolean stacked = bulkRows == 2;
-            int bulkW = stacked ? btnW : halfW;
-            addMaterialSlot(woodLabel, Scope.WOOD, materials.woodTarget(), materials::setWoodTarget,
-                    insX + pad, curY, bulkW, btnH);
-            addMaterialSlot(stoneLabel, Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
-                    insX + pad + (stacked ? 0 : halfW + 3), curY + (stacked ? rowStep : 0), bulkW, btnH);
-            curY += bulkRows * rowStep;
+            int bulkRows = bulkMaterialRows(compact, maxGlobalY - curY, btnH, rowStep);
+            if (bulkRows > 0) {
+                boolean stacked = bulkRows == 2;
+                int bulkW = stacked ? btnW : halfW;
+                addMaterialSlot(materialLabel("wood"), Scope.WOOD, materials.woodTarget(), materials::setWoodTarget,
+                        insX + pad, curY, bulkW, btnH);
+                addMaterialSlot(materialLabel("stone"), Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
+                        insX + pad + (stacked ? 0 : halfW + 3), curY + (stacked ? rowStep : 0), bulkW, btnH);
+                curY += bulkRows * rowStep;
+            }
         }
 
         // Weathering / Per-placement variation row
-        if (curY + btnH <= maxMidY) {
+        if (showTools && curY + btnH <= maxGlobalY) {
             String weatherVal = weatheringLabel(materials.weatheringMode());
             addRenderableWidget(Button.builder(
                     Component.literal(Component.translatable("screen.build_samples.weathering").getString()
@@ -492,8 +516,15 @@ public final class SampleBrowserScreen extends Screen {
             int slotWidth = page.sharedRow() ? btnW - 21 : btnW;
             for (int i = page.from(); i < page.to(); i++) {
                 String role = roles.get(i);
+                boolean roof = "roof".equals(role);
                 addMaterialSlot(Component.literal("@" + role), Scope.forRole(role), materials.roleTarget(role),
-                        value -> materials.setRoleTarget(role, value), insX + pad, curY, slotWidth, btnH);
+                        value -> {
+                            if (roof) {
+                                setRoofPickerValue(materials, value);
+                            } else {
+                                materials.setRoleTarget(role, value);
+                            }
+                        }, insX + pad, curY, slotWidth, btnH);
                 curY += rowStep;
             }
             if (page.total() > 1) {
@@ -548,6 +579,114 @@ public final class SampleBrowserScreen extends Screen {
                     btn -> startPreviewAndClose())
                     .bounds(insX + pad, actionY, btnW, actionH).build()).active = inspectedSample != null;
         }
+    }
+
+    static boolean needsInspectorPages(int availableHeight, int toolRowStep, int stepperHeight, boolean hasPalettes) {
+        int stepperRows = hasPalettes ? 5 : 4;
+        return availableHeight < stepperRows * (stepperHeight + 2) + 3 * toolRowStep;
+    }
+
+    private List<MaterialPalette> savedPalettes() {
+        if (savedPalettes == null) {
+            try {
+                savedPalettes = MaterialPaletteStore.defaultStore().list();
+            } catch (IOException e) {
+                LOGGER.warn("Could not read saved town palettes", e);
+                savedPalettes = List.of();
+            }
+        }
+        return savedPalettes;
+    }
+
+    private int addPreviewMaterialSteppers(MaterialOverrideConfig materials, List<MaterialPalette> palettes,
+                                           int x, int y, int width, int height) {
+        int step = height + 2;
+        addMaterialStepper(materialLabel("theme"), Scope.THEME, MaterialPresets.themeNames(),
+                materials.themePreset(), materials::setThemePreset, x, y, width, height);
+        addMaterialStepper(materialLabel("wood"), Scope.WOOD, MaterialPresets.woodFamilies(),
+                materials.woodTarget(), materials::setWoodTarget, x, y + step, width, height);
+        addMaterialStepper(materialLabel("stone"), Scope.STONE, MaterialPresets.stoneFamilies(),
+                materials.stoneTarget(), materials::setStoneTarget, x, y + step * 2, width, height);
+        addRoofStepper(materials,
+                x, y + step * 3, width, height);
+        y += step * 4;
+
+        if (!palettes.isEmpty()) {
+            var slot = materialLabel("town_palette");
+            var ids = palettes.stream().map(MaterialPalette::id).toList();
+            String current = materials.activePaletteId();
+            MaterialPalette palette = findSavedPalette(palettes, current);
+            Component label = palette == null ? defaultMaterialLabel() : Component.literal(palette.displayName());
+            addStepper(slot, label, () -> minecraft.gui.setScreen(new MaterialPaletteScreen(this)),
+                    delta -> materials.applyPalette(findSavedPalette(palettes, stepOption(ids, current, delta))),
+                    x, y, width, height);
+            y += step;
+        }
+        return y;
+    }
+
+    private static MaterialPalette findSavedPalette(List<MaterialPalette> palettes, String id) {
+        return palettes.stream().filter(palette -> palette.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private void addMaterialStepper(Component slot, Scope scope, List<String> options, String current,
+                                    Consumer<String> change, int x, int y, int width, int height) {
+        addStepper(slot, materialValue(scope, current), () -> openMaterialPicker(slot, scope, current, change),
+                delta -> change.accept(stepOption(options, current, delta)), x, y, width, height);
+    }
+
+    private void addRoofStepper(MaterialOverrideConfig materials, int x, int y, int width, int height) {
+        var slot = materialLabel("roof");
+        String family = materials.roofFamily();
+        String override = materials.roofOverride();
+        Component value = MaterialPresets.roofFamilyIcon(family).<Component>map(block -> block.getName())
+                .orElseGet(() -> materialValue(Scope.ROOF, family));
+        if (override != null) {
+            value = value.copy().append(" / ").append(materialValue(Scope.ROOF, override));
+        }
+        addStepper(slot, value, () -> openMaterialPicker(slot, Scope.ROOF, override == null ? family : override,
+                        chosen -> setRoofPickerValue(materials, chosen)),
+                delta -> materials.setRoofFamily(stepOption(MaterialPresets.roofFamilies(), family, delta)),
+                x, y, width, height);
+    }
+
+    private static void setRoofPickerValue(MaterialOverrideConfig materials, String value) {
+        if (MaterialPresets.roofRoleToken("roof", value).isPresent()
+                || (value == null && materials.roofOverride() == null)) {
+            materials.setRoofFamily(value);
+        } else {
+            materials.setRoleTarget("roof", value);
+        }
+    }
+
+    private static Component materialValue(Scope scope, String current) {
+        var entry = BlockPickerOptions.selected(scope, current);
+        return entry != null ? entry.label() : current == null ? defaultMaterialLabel()
+                : Component.literal(prettyName(current));
+    }
+
+    private void addStepper(Component slot, Component value, Runnable openPicker, IntConsumer step,
+                            int x, int y, int width, int height) {
+        int arrowWidth = 16;
+        int inset = arrowWidth + 2;
+        int centerWidth = width - inset * 2;
+        var label = slot.copy().append(": ").append(value);
+        addRenderableWidget(Button.builder(Component.literal(truncate(label.getString(), centerWidth - 6)),
+                button -> openPicker.run()).tooltip(Tooltip.create(label))
+                .bounds(x + inset, y, centerWidth, height).build());
+        addStepperArrow(slot, "<", "previous", () -> step.accept(-1), x, y, arrowWidth, height);
+        addStepperArrow(slot, ">", "next", () -> step.accept(1), x + width - arrowWidth, y, arrowWidth, height);
+    }
+
+    private void addStepperArrow(Component slot, String arrow, String direction, Runnable step,
+                                 int x, int y, int width, int height) {
+        var action = Component.translatable("screen.build_samples.material_step_" + direction, slot);
+        addRenderableWidget(Button.builder(Component.literal(arrow), button -> {
+            step.run();
+            GhostPreviewState.get().invalidateCache();
+            rebuildWidgets();
+        }).tooltip(Tooltip.create(action)).createNarration(narration -> action)
+                .bounds(x, y, width, height).build());
     }
 
     static int bulkMaterialRows(boolean compact, int availableHeight, int buttonHeight, int rowStep) {
@@ -951,11 +1090,12 @@ public final class SampleBrowserScreen extends Screen {
         BuildingSample selected = state.selectedSample();
         if (selected != null) {
             var dims = ClientSampleStore.dimensionsOf(selected);
-            graphics.text(font, truncate(prettyName(selected.id().getPath()), insW - 12),
+            int headerWidth = insW - 12 - inspectorToggleWidth;
+            graphics.text(font, truncate(prettyName(selected.id().getPath()), headerWidth),
                     insX + 6, insY + 4, 0xFF7CE8FF, true);
             String info = categoryLabel(selected.category()).getString() + " | " + dims.label()
                     + " | " + selected.cells().size() + " blk";
-            graphics.text(font, truncate(info, insW - 12),
+            graphics.text(font, truncate(info, headerWidth),
                     insX + 6, insY + 14, 0xFFCBD5E1, false);
             if (!compact) {
                 graphics.text(font, truncate(selected.id().toString(), insW - 12),
@@ -1178,18 +1318,36 @@ public final class SampleBrowserScreen extends Screen {
         return options.get(idx + 1);
     }
 
+    static String stepOption(List<String> options, String current, int delta) {
+        int index = current == null ? -1 : options.indexOf(current);
+        int next = Math.floorMod(index + 1 + delta, options.size() + 1);
+        return next == 0 ? null : options.get(next - 1);
+    }
+
+    private static Component materialLabel(String name) {
+        return Component.translatable("screen.build_samples." + name);
+    }
+
+    private static Component defaultMaterialLabel() {
+        return Component.translatable(BlockPickerOptions.LABEL + "default");
+    }
+
+    private void openMaterialPicker(Component slot, Scope scope, String current, Consumer<String> change) {
+        minecraft.gui.setScreen(new BlockIconPickerScreen(this, slot, scope, current, chosen -> {
+            change.accept(chosen);
+            GhostPreviewState.get().invalidateCache();
+        }));
+    }
+
     private void addMaterialSlot(Component slot, Scope scope, String current, Consumer<String> change,
                                  int x, int y, int width, int height) {
         var entry = BlockPickerOptions.selected(scope, current);
         Component value = entry != null ? entry.label() : current == null
-                ? Component.translatable(BlockPickerOptions.LABEL + "default") : Component.literal(prettyName(current));
+                ? defaultMaterialLabel() : Component.literal(prettyName(current));
         Component message = slot.copy().append(": ").append(value);
         ItemStack icon = entry == null ? ItemStack.EMPTY : new ItemStack(entry.item());
         var button = new MaterialSlotButton(x, y, width, height, message, slot, icon,
-                ignored -> minecraft.gui.setScreen(new BlockIconPickerScreen(this, slot, scope, current, chosen -> {
-                    change.accept(chosen);
-                    GhostPreviewState.get().invalidateCache();
-                })));
+                ignored -> openMaterialPicker(slot, scope, current, change));
         button.setTooltip(Tooltip.create(message));
         addRenderableWidget(button);
     }
