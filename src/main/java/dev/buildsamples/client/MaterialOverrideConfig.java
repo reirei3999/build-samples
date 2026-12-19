@@ -131,12 +131,20 @@ public final class MaterialOverrideConfig {
             }
         }
 
-        // Optional custom rules (evaluated before global presets & theme so explicit rules win)
+        // Optional custom rules (evaluated before global presets & theme so explicit rules win;
+        // skip @role=... rules whose role does not exist on the currently selected sample)
         if (!customRules.isEmpty()) {
             for (String token : customRules.split("\\s+")) {
-                if (!token.isEmpty()) {
-                    tokens.add(token);
+                if (token.isEmpty()) {
+                    continue;
                 }
+                if (token.startsWith("@")) {
+                    int eq = token.indexOf('=');
+                    if (eq > 1 && !sampleRoles.contains(token.substring(1, eq))) {
+                        continue;
+                    }
+                }
+                tokens.add(token);
             }
         }
 
