@@ -2,13 +2,16 @@ package dev.buildsamples.client.ui;
 
 import dev.buildsamples.swap.MaterialPresets;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FlowerBlock;
@@ -51,6 +54,42 @@ final class BlockPickerOptions {
                 .findFirst().orElse(null);
     }
 
+    static List<Entry> inventoryEntries(Scope scope, Iterable<ItemStack> items, FeatureFlagSet features) {
+        var byBlock = new LinkedHashMap<String, Entry>();
+        for (var stack : items) {
+            var entry = fromStack(scope, stack, features);
+            if (entry != null) {
+                byBlock.putIfAbsent(entry.blockId(), entry);
+            }
+        }
+        return List.copyOf(byBlock.values());
+    }
+
+    static Entry heldEntry(Scope scope, ItemStack mainHand, ItemStack offhand, FeatureFlagSet features) {
+        var main = fromStack(scope, mainHand, features);
+        return main != null ? main : fromStack(scope, offhand, features);
+    }
+
+    private static Entry fromStack(Scope scope, ItemStack stack, FeatureFlagSet features) {
+        if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item) || !item.isEnabled(features)) {
+            return null;
+        }
+        var block = item.getBlock();
+        if (!isExactTarget(block) || item != block.asItem() || !block.isEnabled(features)) {
+            return null;
+        }
+        String id = BuiltInRegistries.BLOCK.getKey(block).toString();
+        return switch (scope) {
+            case THEME -> null;
+            case WOOD -> MaterialPresets.woodFamilyOf(block)
+                    .map(family -> entry(family, block, block.getName())).orElse(null);
+            case STONE -> MaterialPresets.stoneFamilyOf(block)
+                    .map(family -> entry(family, block, block.getName())).orElse(null);
+            case ROLE -> entry(id, block, block.getName());
+            case LEAF, FLOWER -> selected(scope, id);
+        };
+    }
+
     private static Entry entry(String value, Block block, Component label) {
         var id = BuiltInRegistries.BLOCK.getKey(block);
         return new Entry(value, id.toString(), BlockPickerCategory.classify(id.getPath()),
@@ -61,6 +100,13 @@ final class BlockPickerOptions {
         return names.stream().map(name -> MaterialPresets.familyIcon(name)
                         .map(block -> entry(name, block, block.getName())).orElse(null))
                 .filter(Objects::nonNull).toList();
+    }
+
+    private static boolean isExactTarget(Block block) {
+        var state = block.defaultBlockState();
+        return block.asItem() instanceof BlockItem item && item.getBlock() == block
+                && !state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && !state.hasProperty(BlockStateProperties.BED_PART);
     }
 
     private static final class Presets {
@@ -79,7 +125,7 @@ final class BlockPickerOptions {
         static final List<Entry> FLOWERS = foliage(FlowerBlock.class);
         static final List<Entry> ENTRIES = Stream.concat(
                 BuiltInRegistries.BLOCK.stream()
-                        .filter(RoleBlocks::isExactTarget)
+                        .filter(BlockPickerOptions::isExactTarget)
                         .map(block -> entry(BuiltInRegistries.BLOCK.getKey(block).toString(), block, block.getName()))
                         .sorted(Comparator.comparing(Entry::blockId)),
                 Stream.concat(Presets.WOOD.stream(), Presets.STONE.stream())
@@ -87,18 +133,11 @@ final class BlockPickerOptions {
                                 Component.translatable(LABEL + "family", family.label())))).toList();
 
         private static List<Entry> foliage(Class<? extends Block> type) {
-            return BuiltInRegistries.BLOCK.stream().filter(type::isInstance).filter(RoleBlocks::isExactTarget)
+            return BuiltInRegistries.BLOCK.stream().filter(type::isInstance).filter(BlockPickerOptions::isExactTarget)
                     .map(block -> {
                         String id = BuiltInRegistries.BLOCK.getKey(block).toString();
                         return new Entry(id, id, BlockPickerCategory.FOLIAGE, block.asItem(), block.getName());
                     }).sorted(Comparator.comparing(Entry::blockId)).toList();
-        }
-
-        private static boolean isExactTarget(Block block) {
-            var state = block.defaultBlockState();
-            return block.asItem() instanceof BlockItem item && item.getBlock() == block
-                    && !state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
-                    && !state.hasProperty(BlockStateProperties.BED_PART);
         }
     }
 }
