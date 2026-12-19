@@ -30,7 +30,15 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | SAO 向けサンプルの拡充 | 実装済み | [PR #3](https://github.com/reirei3999/build-samples/pull/3) で12カテゴリ・計57種に拡充し、7種のテーマプリセット（`theme_*`）を追加。[PR #6](https://github.com/reirei3999/build-samples/pull/6) で屋根・建築講座を参考にした13種を追加し、計70種になった。追加分は [README の一覧](README.md#屋根建築講座を参考にしたサンプル)を参照。 |
 | 植栽と凹凸パターン | 実装済み | 葉・木材・花を個別に置換できる植栽30種と、壁・生垣・外壁・屋根の凹凸パターン12種を追加し、13カテゴリ・計112種になった。詳しくは [README](README.md#植栽と凹凸パターン) を参照。 |
 | 直感的な UI とゴーストプレビュー | 実装済み | [PR #4](https://github.com/reirei3999/build-samples/pull/4) でゲーム内サンプルブラウザ UI（12カテゴリ・検索・7種テーマ・素材/部位別ピッカー・カスタム登録）、Fortnite クリエイティブ風のゴーストプレビュー設置、ホットキー、Undo/Redo を追加。 |
-| 家のパーツ合成と素材配合 | 進行中 | 元の家の屋根・方角別の壁や窓・高さ別の床を差し替え、プレビューから配置・保存。役割や個別パーツに対して、複数のブロックを比率指定で配合できる。 |
+| 家のパーツ合成と素材配合 | 実装済み | [PR #11](https://github.com/reirei3999/build-samples/pull/11) で家の屋根・壁面・床の差し替えと、複数ブロックの割合ミックスを追加。 |
+| マルチプレイ安全ガードと永続 Undo/Redo | 実装済み | [PR #9](https://github.com/reirei3999/build-samples/pull/9) で権限・体積制限・上書き確認と、再起動後も残る Undo/Redo を追加。 |
+| UI からのインポート・お気に入り・カスタム管理 | 実装済み | [PR #10](https://github.com/reirei3999/build-samples/pull/10)。 |
+| ばらまき配置・線/面の連続配置 | 実装済み | [PR #14](https://github.com/reirei3999/build-samples/pull/14)。 |
+| キャプチャ範囲の視線指定と ±1 微調整 | 実装済み | [PR #15](https://github.com/reirei3999/build-samples/pull/15)。 |
+| ブロックアイコンの素材ピッカーと一覧の状態保存 | 実装済み | [PR #16](https://github.com/reirei3999/build-samples/pull/16)、[PR #17](https://github.com/reirei3999/build-samples/pull/17)。 |
+| 設置ごとの劣化バリエーションと街並みパレット | 実装済み | [PR #18](https://github.com/reirei3999/build-samples/pull/18)。 |
+| v0.2.0 リリース | 実装済み | 上記をまとめた [v0.2.0](https://github.com/reirei3999/build-samples/releases/tag/v0.2.0) を公開。 |
+| サンプル選択時の 3D プレビュー | 進行中 | [PR #12](https://github.com/reirei3999/build-samples/pull/12)。インベントリピッカーとあわせて次のリリースで配布予定。 |
 | 建築の試運用と使い方の整備 | 予定 | サンプルの選択・素材変更・ゴースト設置を実運用で試し、使いにくい点と不足するサンプルを Issue にまとめる。 |
 
 ## 担当と関連リンク
