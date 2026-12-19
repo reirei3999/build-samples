@@ -13,7 +13,10 @@ import dev.buildsamples.placement.BuildEdits;
 import dev.buildsamples.placement.SampleCapture;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.swap.ReplacementParser;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -22,16 +25,25 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 public final class ServerNetworkHandler {
+    private static final long SYNC_REQUEST_COOLDOWN_MS = 2_000L;
+    private static final Map<UUID, Long> LAST_SYNC_REQUEST_MS = new HashMap<>();
+
     private ServerNetworkHandler() {}
 
     public static void register() {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 server.execute(() -> syncPlayer(handler.player)));
 
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> BuildSamples.history().clearAll());
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                server.execute(() -> LAST_SYNC_REQUEST_MS.remove(handler.player.getUUID())));
+
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            BuildSamples.history().clearAll();
+            LAST_SYNC_REQUEST_MS.clear();
+        });
 
         ServerPlayNetworking.registerGlobalReceiver(RequestSyncPayload.TYPE, (payload, context) ->
-                context.server().execute(() -> syncPlayer(context.player())));
+                context.server().execute(() -> handleSyncRequest(context.player())));
 
         ServerPlayNetworking.registerGlobalReceiver(PlaceSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handlePlace(context.player(), payload)));
@@ -41,6 +53,16 @@ public final class ServerNetworkHandler {
 
         ServerPlayNetworking.registerGlobalReceiver(HistoryActionPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleHistory(context.player(), payload.redo())));
+    }
+
+    private static void handleSyncRequest(ServerPlayer player) {
+        long now = System.currentTimeMillis();
+        Long last = LAST_SYNC_REQUEST_MS.get(player.getUUID());
+        if (last != null && (now - last) < SYNC_REQUEST_COOLDOWN_MS) {
+            return;
+        }
+        LAST_SYNC_REQUEST_MS.put(player.getUUID(), now);
+        syncPlayer(player);
     }
 
     public static void syncPlayer(ServerPlayer player) {
