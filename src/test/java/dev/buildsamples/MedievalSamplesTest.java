@@ -25,6 +25,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -90,6 +91,35 @@ class MedievalSamplesTest {
                 }
             }
         }));
+    }
+
+    @Test
+    void guideBuildingsHaveUnobstructedFrontStepsAndDoors() {
+        Map.of("dormer_hearth_cottage", new BlockPos(6, 0, 0),
+                "hip_roof_bay_workshop", new BlockPos(6, 0, 1)).forEach((name, stepPos) -> {
+            var id = Identifier.parse("build_samples:" + name);
+            var sample = catalog.builtIns().stream().filter(candidate -> candidate.id().equals(id))
+                    .findFirst().orElseThrow();
+            var cells = sample.cells().stream().collect(Collectors.toMap(BuildingSample.Cell::offset,
+                    BuildingSample.Cell::state));
+            var step = cells.get(stepPos);
+            assertNotNull(step, name);
+            assertSame(Blocks.STONE_BRICK_STAIRS, step.getBlock(), name);
+            assertEquals(Direction.SOUTH, step.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
+            var threshold = stepPos.south();
+            assertSame(Blocks.STONE_BRICKS, cells.get(threshold).getBlock(), name);
+            assertSame(Blocks.SPRUCE_PLANKS, cells.get(threshold.south()).getBlock(), name);
+            for (var half : DoubleBlockHalf.values()) {
+                int height = half == DoubleBlockHalf.LOWER ? 1 : 2;
+                var door = cells.get(threshold.above(height));
+                assertNotNull(door, name + " " + half);
+                assertSame(Blocks.SPRUCE_DOOR, door.getBlock(), name);
+                assertEquals(Direction.NORTH, door.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
+                assertEquals(half, door.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF), name);
+                assertFalse(cells.containsKey(stepPos.above(height)), name + " blocked exterior");
+                assertFalse(cells.containsKey(threshold.south().above(height)), name + " blocked interior");
+            }
+        });
     }
 
     @Test
