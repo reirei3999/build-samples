@@ -24,9 +24,9 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | --- | --- | --- |
 | Fabric 基盤と内蔵サンプル | 実装済み | [PR #1](https://github.com/reirei3999/build-samples/pull/1) でコマンド基盤と初期サンプル5種を追加。 |
 | 開発状況マップ | 実装済み | [PR #2](https://github.com/reirei3999/build-samples/pull/2) で共同開発者向けの進捗共有メモ（本ファイル）を作成。 |
-| カスタムサンプル登録 | 実装済み | `/buildsamples capture` およびゲーム内 UI のカスタム登録タブ（`C` キーで Pos1/Pos2 指定）からワールドに保存できる。 |
+| カスタムサンプル登録・インポート | 実装済み | `/buildsamples capture` およびゲーム内 UI のカスタム登録タブ（`C` キーで Pos1/Pos2 指定）、[PR #5](https://github.com/reirei3999/build-samples/pull/5) の WorldEdit `.schem` / `.schematic` インポートからワールドに保存できる。 |
 | 配置と素材・ブロック置換 | 実装済み | `/buildsamples place` / `swap` およびゲーム内 UI から回転・反転・木材/石材/役割別/テーマ置換ができる。 |
-| SAO 向けサンプルの拡充 | 実装済み | [PR #3](https://github.com/reirei3999/build-samples/pull/3) で12カテゴリ・計57種の SAO/中世ファンタジー建築サンプルと7種のテーマプリセット（`theme_*`）を追加。 |
+| SAO 向けサンプルの拡充 | 実装済み | [PR #3](https://github.com/reirei3999/build-samples/pull/3) と [PR #6](https://github.com/reirei3999/build-samples/pull/6) で12カテゴリ・計70種の SAO/中世ファンタジー・建築講座ベースサンプルと7種のテーマプリセット（`theme_*`）を追加。追加分は [README の一覧](README.md#屋根建築講座を参考にしたサンプル)を参照。 |
 | 直感的な UI とゴーストプレビュー | 実装済み | [PR #4](https://github.com/reirei3999/build-samples/pull/4) でゲーム内サンプルブラウザ UI（12カテゴリ・検索・7種テーマ・素材/部位別ピッカー・カスタム登録）、Fortnite クリエイティブ風のゴーストプレビュー設置、ホットキー、Undo/Redo を追加。 |
 | 建築の試運用と使い方の整備 | 予定 | サンプルの選択・素材変更・ゴースト設置を実運用で試し、使いにくい点と不足するサンプルを Issue にまとめる。 |
 

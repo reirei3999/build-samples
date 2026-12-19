@@ -2,8 +2,10 @@ package dev.buildsamples.command;
 
 import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
 import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
+import static com.mojang.brigadier.arguments.StringArgumentType.escapeIfRequired;
 import static com.mojang.brigadier.arguments.StringArgumentType.getString;
 import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
+import static com.mojang.brigadier.arguments.StringArgumentType.string;
 import static com.mojang.brigadier.arguments.StringArgumentType.word;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -15,9 +17,11 @@ import static net.minecraft.commands.arguments.coordinates.BlockPosArgument.getB
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.history.EditHistory;
+import dev.buildsamples.importer.SchematicImporter;
 import dev.buildsamples.network.ServerNetworkHandler;
 import dev.buildsamples.placement.BuildEdits;
 import dev.buildsamples.placement.SampleCapture;
@@ -26,12 +30,13 @@ import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -81,6 +86,15 @@ public final class SampleCommands {
                         .then(argument("sample", id())
                                 .then(category().then(argument("from", blockPos()).then(argument("to", blockPos())
                                         .executes(ctx -> run(ctx, () -> capture(ctx, registry))))))))
+                .then(literal("import").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> run(ctx, () -> listSchematics(ctx.getSource())))
+                        .then(argument("file", string())
+                                .suggests((ctx, builder) -> suggestSchematics(builder).buildFuture())
+                                .executes(ctx -> run(ctx, () -> importSample(ctx, registry, Category.OTHER, false)))
+                                .then(category()
+                                        .executes(ctx -> run(ctx, () -> importSample(ctx, registry, category(ctx), false)))
+                                        .then(argument("sample", id()).executes(ctx ->
+                                                run(ctx, () -> importSample(ctx, registry, category(ctx), true)))))))
                 .then(literal("place").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(placeArguments(registry, history)))
                 .then(literal("swap").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -183,6 +197,43 @@ public final class SampleCommands {
         return sample.cells().size();
     }
 
+    private static int listSchematics(CommandSourceStack source) throws IOException {
+        var dir = SchematicImporter.defaultDirectory();
+        var files = SchematicImporter.listFiles(dir);
+        var names = files.isEmpty() ? "none" : String.join(", ", files);
+        source.sendSuccess(() -> Component.literal("Schematics in " + dir + ": " + names), false);
+        return files.size();
+    }
+
+    private static SuggestionsBuilder suggestSchematics(SuggestionsBuilder builder) {
+        try {
+            String prefix = builder.getRemainingLowerCase();
+            for (String file : SchematicImporter.listFiles(SchematicImporter.defaultDirectory())) {
+                String escaped = escapeIfRequired(file);
+                if (file.toLowerCase(Locale.ROOT).startsWith(prefix) || escaped.toLowerCase(Locale.ROOT).startsWith(prefix)) {
+                    builder.suggest(escaped);
+                }
+            }
+        } catch (IOException ignored) {
+            // Listing failures are reported when the command is run.
+        }
+        return builder;
+    }
+
+    private static int importSample(CommandContext<CommandSourceStack> ctx, SampleRegistry registry,
+                                    Category category, boolean explicitId) throws IOException {
+        var source = ctx.getSource();
+        String filename = getString(ctx, "file");
+        var file = SchematicImporter.resolveFile(SchematicImporter.defaultDirectory(), filename);
+        var id = explicitId ? getId(ctx, "sample") : SchematicImporter.defaultSampleId(filename);
+        var sample = SchematicImporter.importFile(file, id, category);
+        registry.register(source.getServer(), sample);
+        ServerNetworkHandler.broadcastSamples(source.getServer());
+        source.sendSuccess(() -> Component.literal("Imported " + id + " (" + category.getSerializedName()
+                + ", " + sample.cells().size() + " blocks)"), false);
+        return sample.cells().size();
+    }
+
     private static int place(CommandContext<CommandSourceStack> ctx, SampleRegistry registry, EditHistory history,
                              boolean hasRotation, boolean hasMirror, boolean useRules) {
         var source = ctx.getSource();
@@ -260,12 +311,17 @@ public final class SampleCommands {
         return count;
     }
 
-    private static int run(CommandContext<CommandSourceStack> ctx, Supplier<Integer> action) {
+    private static int run(CommandContext<CommandSourceStack> ctx, CommandAction action) {
         try {
-            return action.get();
-        } catch (IllegalArgumentException e) {
+            return action.execute();
+        } catch (IllegalArgumentException | IOException e) {
             ctx.getSource().sendFailure(Component.literal(e.getMessage()));
             return 0;
         }
+    }
+
+    @FunctionalInterface
+    private interface CommandAction {
+        int execute() throws IOException;
     }
 }
