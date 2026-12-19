@@ -103,6 +103,23 @@ class HouseComposerTest {
     }
 
     @Test
+    void swappingTheWorkshopEastWallKeepsTheNorthWallIntact() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
+        var donor = Identifier.parse("build_samples:stone_wall");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("wall_east", donor))), byId::get);
+        var north = base.cells().stream().filter(cell -> cell.role().equals("wall")
+                && cell.offset().getZ() == 2 && cell.offset().getX() == 8).toList();
+        assertEquals(2, north.size());
+        assertEquals(north, mixed.cells().stream().filter(cell -> cell.offset().getZ() == 2
+                && cell.offset().getX() == 8 && cell.role().equals("wall")).toList());
+        assertTrue(north.stream().allMatch(cell -> cell.part().equals("wall_north")));
+        assertTrue(mixed.cells().stream().anyMatch(cell -> cell.part().equals("wall_east")
+                && cell.offset().getX() == 9 && cell.state().is(Blocks.STONE_BRICKS)));
+    }
+
+    @Test
     void swappingTheWorkshopRoofLeavesTheLowerBayAndWallFraming() {
         var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
                 .collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));

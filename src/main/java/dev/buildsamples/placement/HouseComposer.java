@@ -50,6 +50,8 @@ public final class HouseComposer {
         if (bounds.width() < 2 || bounds.depth() < 2) {
             return sample;
         }
+        var walls = facade.stream().filter(cell -> cell.role().equals("wall")).toList();
+        var wallBounds = walls.isEmpty() ? bounds : Bounds.of(walls);
         var cells = sample.cells().stream().map(cell -> {
             var pos = cell.offset();
             String part = "";
@@ -59,7 +61,7 @@ public final class HouseComposer {
                     || (pos.getY() == eave && !isFacade(cell.role()))) {
                 part = "roof";
             } else if (isFacade(cell.role())) {
-                part = cell.role() + "_" + face(pos, bounds);
+                part = cell.role() + "_" + face(pos, cell.role().equals("wall") ? wallBounds : bounds);
             }
             return part.isEmpty() ? cell : new Cell(pos, cell.state(), cell.role(), part);
         }).toList();
