@@ -66,7 +66,7 @@ final class MaterialMixerScreen extends HousePreviewScreen {
 
             var mixBox = new EditBox(font, x, 77, panel, 20, Component.translatable("screen.build_samples.mix.weights"));
             mixBox.setMaxLength(2048);
-            mixBox.setHint(Component.literal(EXAMPLE));
+            mixBox.setHint(Component.literal(showHousePreview ? font.plainSubstrByWidth(EXAMPLE, panel - 8) : EXAMPLE));
             mixBox.setValue(weights);
             mixBox.setResponder(value -> weights = value);
             addRenderableWidget(mixBox);
@@ -148,8 +148,15 @@ final class MaterialMixerScreen extends HousePreviewScreen {
                     width / 2, 48, 0xFFFFFFFF);
         } else {
             int textCenter = showHousePreview ? controlsX + controlsWidth / 2 : width / 2;
-            graphics.centeredText(font, Component.translatable("screen.build_samples.mix.weights"),
-                    textCenter, 64, 0xFFFFFFFF);
+            var prompt = Component.translatable("screen.build_samples.mix.weights");
+            if (showHousePreview) {
+                var lines = font.split(prompt, controlsWidth);
+                for (int i = 0; i < Math.min(lines.size(), 2); i++) {
+                    graphics.centeredText(font, lines.get(i), textCenter, lines.size() > 1 ? 58 + 9 * i : 64, 0xFFFFFFFF);
+                }
+            } else {
+                graphics.centeredText(font, prompt, textCenter, 64, 0xFFFFFFFF);
+            }
             graphics.centeredText(font, Component.literal(font.plainSubstrByWidth(status.getString(),
                     showHousePreview ? controlsWidth : width - 16)), textCenter, 169, error ? 0xFFFF8888 : 0xFFFFFFFF);
         }
