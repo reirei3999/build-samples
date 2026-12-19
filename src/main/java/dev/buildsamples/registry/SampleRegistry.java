@@ -17,6 +17,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 
 public final class SampleRegistry {
+    private static final List<String> CATALOGS = List.of(
+            "catalog", "facades", "roofs_and_floors", "supports_and_passages", "fortifications", "props");
     private final Map<Identifier, BuildingSample> builtIns;
 
     private SampleRegistry(Map<Identifier, BuildingSample> builtIns) {
@@ -24,19 +26,24 @@ public final class SampleRegistry {
     }
 
     public static SampleRegistry loadBuiltIns() {
-        String path = "/data/build_samples/samples/catalog.json";
+        var samples = new HashMap<Identifier, BuildingSample>();
+        for (String catalog : CATALOGS) {
+            loadCatalog("/data/build_samples/samples/" + catalog + ".json", samples);
+        }
+        return new SampleRegistry(samples);
+    }
+
+    private static void loadCatalog(String path, Map<Identifier, BuildingSample> samples) {
         try (var input = SampleRegistry.class.getResourceAsStream(path)) {
             if (input == null) {
                 throw new IllegalStateException("Missing built-in sample catalog: " + path);
             }
             var json = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8));
-            var samples = new HashMap<Identifier, BuildingSample>();
             for (BuildingSample sample : BuildingSample.CODEC.listOf().parse(JsonOps.INSTANCE, json).getOrThrow()) {
                 if (samples.putIfAbsent(sample.id(), sample) != null) {
-                    throw new IllegalStateException("Duplicate built-in sample: " + sample.id());
+                    throw new IllegalStateException("Duplicate built-in sample in " + path + ": " + sample.id());
                 }
             }
-            return new SampleRegistry(samples);
         } catch (IOException e) {
             throw new IllegalStateException("Cannot read built-in sample catalog: " + path, e);
         }

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
@@ -14,34 +15,56 @@ public final class MaterialPresets {
     private static final List<String> WOOD_SUFFIXES = List.of(
             "planks", "stairs", "slab", "fence", "fence_gate", "door", "trapdoor",
             "button", "pressure_plate", "sign", "wall_sign", "hanging_sign", "wall_hanging_sign");
-    private static final Map<String, Map<String, Block>> WOOD = woods();
-    private static final Map<String, Map<String, Block>> STONE = stones();
-    private static final List<String> NAMES = namesFor(WOOD, STONE);
+    static final Map<String, Map<String, Block>> WOOD = woods();
+    static final Map<String, Map<String, Block>> STONE = stones();
+    static final Map<String, Map<String, Block>> GLASS = glasses();
+    private static final List<Map<String, Map<String, Block>>> FAMILIES = List.of(WOOD, STONE, GLASS);
+    private static final List<String> SWAP_NAMES = namesFor(FAMILIES);
 
     private MaterialPresets() {}
 
     public static List<String> names() {
-        return NAMES;
+        return AllNames.NAMES;
+    }
+
+    public static List<String> swapNames() {
+        return SWAP_NAMES;
+    }
+
+    public static List<String> themeNames() {
+        return ThemePresets.names();
+    }
+
+    public static boolean isTheme(String name) {
+        return ThemePresets.names().contains(name);
+    }
+
+    private static final class AllNames {
+        private static final List<String> NAMES = Stream.concat(themeNames().stream(), SWAP_NAMES.stream()).toList();
     }
 
     public static Optional<Replacement> find(String name) {
+        if (isTheme(name)) {
+            return ThemePresets.find(name);
+        }
         String[] pair = name.split("_to_", -1);
         if (pair.length != 2 || pair[0].equals(pair[1])) {
             return Optional.empty();
         }
-        var families = WOOD.containsKey(pair[0]) ? WOOD : STONE;
-        var source = families.get(pair[0]);
-        var target = families.get(pair[1]);
-        if (source == null || target == null) {
-            return Optional.empty();
-        }
-        var replacement = new HashMap<Block, Block>();
-        source.forEach((part, block) -> {
-            if (target.containsKey(part)) {
-                replacement.put(block, target.get(part));
+        for (var families : FAMILIES) {
+            var source = families.get(pair[0]);
+            var target = families.get(pair[1]);
+            if (source != null && target != null) {
+                var replacement = new HashMap<Block, Block>();
+                source.forEach((part, block) -> {
+                    if (target.containsKey(part)) {
+                        replacement.put(block, target.get(part));
+                    }
+                });
+                return Optional.of(Replacement.palette(replacement));
             }
-        });
-        return Optional.of(Replacement.palette(replacement));
+        }
+        return Optional.empty();
     }
 
     private static Map<String, Map<String, Block>> woods() {
@@ -90,6 +113,47 @@ public final class MaterialPresets {
         stone(families, "quartz", "quartz_block", "quartz");
         stone(families, "prismarine_brick", "prismarine_bricks", "prismarine_brick");
         stone(families, "nether_brick", "nether_bricks", "nether_brick");
+        stone(families, "mossy_cobblestone", "mossy_cobblestone", "mossy_cobblestone");
+        stone(families, "andesite", "andesite", "andesite");
+        stone(families, "diorite", "diorite", "diorite");
+        stone(families, "granite", "granite", "granite");
+        stone(families, "polished_deepslate", "polished_deepslate", "polished_deepslate");
+        stone(families, "blackstone", "blackstone", "blackstone");
+        stone(families, "red_nether_brick", "red_nether_bricks", "red_nether_brick");
+        stone(families, "tuff", "tuff", "tuff");
+        stone(families, "polished_tuff", "polished_tuff", "polished_tuff");
+        stone(families, "end_stone_brick", "end_stone_bricks", "end_stone_brick");
+        stone(families, "prismarine", "prismarine", "prismarine");
+        stone(families, "dark_prismarine", "dark_prismarine", "dark_prismarine");
+        stone(families, "purpur", "purpur_block", "purpur");
+        stone(families, "smooth_stone", "smooth_stone", "smooth_stone");
+        stone(families, "smooth_sandstone", "smooth_sandstone", "smooth_sandstone");
+        stone(families, "smooth_red_sandstone", "smooth_red_sandstone", "smooth_red_sandstone");
+        stone(families, "cut_sandstone", "cut_sandstone", "cut_sandstone");
+        stone(families, "cut_red_sandstone", "cut_red_sandstone", "cut_red_sandstone");
+        add(families.get("stone_brick"), "chiseled", "chiseled_stone_bricks");
+        add(families.get("stone_brick"), "cracked", "cracked_stone_bricks");
+        add(families.get("sandstone"), "chiseled", "chiseled_sandstone");
+        add(families.get("red_sandstone"), "chiseled", "chiseled_red_sandstone");
+        add(families.get("polished_blackstone"), "chiseled", "chiseled_polished_blackstone");
+        add(families.get("polished_blackstone_brick"), "cracked", "cracked_polished_blackstone_bricks");
+        add(families.get("quartz"), "chiseled", "chiseled_quartz_block");
+        add(families.get("quartz"), "brick", "quartz_bricks");
+        add(families.get("quartz"), "pillar", "quartz_pillar");
+        add(families.get("purpur"), "pillar", "purpur_pillar");
+        return families;
+    }
+
+    private static Map<String, Map<String, Block>> glasses() {
+        var families = new LinkedHashMap<String, Map<String, Block>>();
+        for (String color : List.of("clear", "white", "orange", "magenta", "light_blue", "yellow", "lime",
+                "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")) {
+            String name = color.equals("clear") ? "glass" : color + "_stained_glass";
+            var parts = new HashMap<String, Block>();
+            add(parts, "full", name);
+            add(parts, "pane", name + "_pane");
+            families.put(color.equals("clear") ? "clear_glass" : name, parts);
+        }
         return families;
     }
 
@@ -107,8 +171,7 @@ public final class MaterialPresets {
                 .ifPresent(value -> parts.put(part, value));
     }
 
-    @SafeVarargs
-    private static List<String> namesFor(Map<String, Map<String, Block>>... groups) {
+    private static List<String> namesFor(List<Map<String, Map<String, Block>>> groups) {
         var names = new ArrayList<String>();
         for (var group : groups) {
             for (String from : group.keySet()) {

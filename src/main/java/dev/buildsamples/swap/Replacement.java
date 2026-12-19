@@ -22,8 +22,11 @@ public interface Replacement {
     }
 
     static Replacement role(String name, Block to) {
-        return (state, role) -> name.equals(role)
-                ? Optional.of(to.withPropertiesOf(state)) : Optional.empty();
+        return forRole(name, (state, role) -> Optional.of(to.withPropertiesOf(state)));
+    }
+
+    static Replacement forRole(String name, Replacement replacement) {
+        return (state, role) -> name.equals(role) ? replacement.replace(state, role) : Optional.empty();
     }
 
     static Replacement palette(Map<Block, Block> blocks) {

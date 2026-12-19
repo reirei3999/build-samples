@@ -1,0 +1,117 @@
+package dev.buildsamples;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.mojang.brigadier.CommandDispatcher;
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.command.SampleCommands;
+import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.MaterialPresets;
+import dev.buildsamples.swap.Replacement;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.SharedConstants;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class MedievalSamplesTest {
+    private static SampleRegistry catalog;
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        catalog = SampleRegistry.loadBuiltIns();
+    }
+
+    @Test
+    void shippedSamplesHaveUniqueIdsAndValidCellsAcrossCategories() {
+        var samples = catalog.builtIns();
+        assertTrue(samples.size() >= 50);
+        assertEquals(samples.size(), samples.stream().map(BuildingSample::id).distinct().count());
+        for (Category category : Category.values()) {
+            long count = samples.stream().filter(sample -> sample.category() == category).count();
+            assertTrue(count >= (category == Category.OTHER ? 1 : 4), category.toString());
+        }
+        for (var sample : samples) {
+            assertEquals(sample, sample.validate().getOrThrow());
+            assertTrue(sample.cells().stream().noneMatch(cell -> cell.state().isAir()), sample.id().toString());
+        }
+
+        var gable = catalog.find(null, Identifier.parse("build_samples:aincrad_gable_roof")).orElseThrow();
+        var eastSlope = gable.cells().stream().filter(cell -> cell.offset().equals(BlockPos.ZERO)).findFirst().orElseThrow();
+        var westSlope = gable.cells().stream().filter(cell -> cell.offset().equals(new BlockPos(6, 0, 0)))
+                .findFirst().orElseThrow();
+        assertSame(Blocks.DEEPSLATE_TILE_STAIRS, eastSlope.state().getBlock());
+        assertEquals(Direction.EAST, eastSlope.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+        assertEquals(Direction.WEST, westSlope.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+    }
+
+    @Test
+    void everyThemeAppliesToEveryShippedMaterialRole() {
+        var cells = catalog.builtIns().stream().flatMap(sample -> sample.cells().stream()).toList();
+        Set<String> roles = cells.stream().map(BuildingSample.Cell::role).filter(role -> !role.isEmpty())
+                .collect(Collectors.toSet());
+        assertTrue(MaterialPresets.themeNames().size() >= 7);
+        for (String name : MaterialPresets.themeNames()) {
+            assertTrue(MaterialPresets.names().contains(name), name);
+            assertFalse(MaterialPresets.swapNames().contains(name), name);
+            var theme = MaterialPresets.find(name).orElseThrow();
+            var supported = cells.stream().filter(cell -> theme.replace(cell.state(), cell.role()).isPresent())
+                    .map(BuildingSample.Cell::role).collect(Collectors.toSet());
+            assertEquals(roles, supported, name);
+            assertTrue(theme.replace(Blocks.STONE_BRICKS.defaultBlockState(), "").isEmpty(), name);
+        }
+    }
+
+    @Test
+    void scopedFamilySwapAndThemePreserveStairAndPaneShapes() {
+        var stairs = Blocks.DEEPSLATE_TILE_STAIRS.defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST)
+                .setValue(BlockStateProperties.WATERLOGGED, true);
+        var family = MaterialPresets.find("deepslate_tile_to_red_nether_brick").orElseThrow();
+        var roofOnly = Replacement.forRole("roof", family);
+        var theme = MaterialPresets.find("theme_starting_city").orElseThrow();
+        assertSame(stairs, Replacement.apply(List.of(roofOnly), stairs, "wall"));
+        var redRoof = Replacement.apply(List.of(roofOnly, theme), stairs, "roof");
+        var townRoof = Replacement.apply(List.of(theme, roofOnly), stairs, "roof");
+        assertSame(Blocks.RED_NETHER_BRICK_STAIRS, redRoof.getBlock());
+        assertSame(Blocks.BRICK_STAIRS, townRoof.getBlock());
+        assertEquals(Direction.WEST, redRoof.getValue(BlockStateProperties.HORIZONTAL_FACING));
+        assertTrue(redRoof.getValue(BlockStateProperties.WATERLOGGED));
+        assertSame(Blocks.STONE_BRICK_STAIRS, Replacement.apply(List.of(roofOnly, theme), stairs, "wall").getBlock());
+
+        var clearPane = Blocks.GLASS_PANE.defaultBlockState().setValue(BlockStateProperties.NORTH, true);
+        var stain = MaterialPresets.find("clear_glass_to_blue_stained_glass").orElseThrow();
+        var bluePane = stain.replace(clearPane, "").orElseThrow();
+        assertSame(Blocks.STAINED_GLASS_PANE.blue(), bluePane.getBlock());
+        assertTrue(bluePane.getValue(BlockStateProperties.NORTH));
+        assertSame(Blocks.STAINED_GLASS_PANE.yellow(), theme.replace(clearPane, "window").orElseThrow().getBlock());
+        assertTrue(MaterialPresets.find("clear_glass_to_dark_oak").isEmpty());
+    }
+
+    @Test
+    void listAndPresetCommandsRegisterFilteredAndUnfilteredPages() {
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        SampleCommands.register(dispatcher, catalog);
+        var root = dispatcher.getRoot().getChild("buildsamples");
+        for (String path : List.of("list", "presets")) {
+            for (var entry : List.of(root.getChild(path), root.getChild(path).getChild(
+                    path.equals("list") ? "category" : "prefix"))) {
+                assertTrue(entry.getChild("page").getChild("page").getCommand() != null);
+            }
+        }
+    }
+}
