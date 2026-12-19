@@ -160,7 +160,8 @@ class GhostPreviewAndMaterialTest {
                                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST), "roof"),
                         new BuildingSample.Cell(BlockPos.ZERO.east(), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState(), "roof"),
                         new BuildingSample.Cell(BlockPos.ZERO.north(), Blocks.STONE_BRICK_WALL.defaultBlockState(), "wall"),
-                        new BuildingSample.Cell(BlockPos.ZERO.south(), Blocks.OAK_WOOD.defaultBlockState(), "frame")));
+                        new BuildingSample.Cell(BlockPos.ZERO.south(), Blocks.OAK_WOOD.defaultBlockState(), "frame"),
+                        new BuildingSample.Cell(BlockPos.ZERO.west(), Blocks.DEEPSLATE_TILES.defaultBlockState(), "roof")));
         var config = new MaterialOverrideConfig();
         config.setWoodTarget("bamboo");
         config.setStoneTarget("mud_brick");
@@ -184,7 +185,8 @@ class GhostPreviewAndMaterialTest {
 
         config.setRoleTarget("roof", "terracotta");
         var rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
-        assertSame(Blocks.TERRACOTTA, Replacement.apply(rules, sample.cells().getFirst()).getBlock());
+        assertSame(sample.cells().getFirst().state(), Replacement.apply(rules, sample.cells().getFirst()));
+        assertSame(Blocks.TERRACOTTA, Replacement.apply(rules, sample.cells().getLast()).getBlock());
         config.setRoleTarget("roof", "minecraft:iron_block");
         rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
         assertSame(Blocks.IRON_BLOCK, Replacement.apply(rules, sample.cells().getFirst()).getBlock());
@@ -195,6 +197,25 @@ class GhostPreviewAndMaterialTest {
         rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
         assertSame(Blocks.STONE_BRICK_WALL, Replacement.apply(rules, sample.cells().get(2)).getBlock());
         assertSame(Blocks.OAK_WOOD, Replacement.apply(rules, sample.cells().get(3)).getBlock());
+    }
+
+    @Test
+    void spruceRoofPreservesTheDarkElfSpireWallTip() {
+        var sample = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:dark_elf_spire")))
+                .findFirst().orElseThrow();
+        var config = new MaterialOverrideConfig();
+        config.setRoofFamily("spruce");
+        var rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        var tips = sample.cells().stream().filter(cell -> "roof".equals(cell.role())
+                && cell.state().is(Blocks.POLISHED_BLACKSTONE_BRICK_WALL)).toList();
+        assertEquals(3, tips.size());
+        for (var tip : tips) {
+            assertSame(tip.state(), Replacement.apply(rules, tip));
+        }
+        var tile = sample.cells().stream().filter(cell -> "roof".equals(cell.role())
+                && cell.state().is(Blocks.DEEPSLATE_TILES)).findFirst().orElseThrow();
+        assertSame(Blocks.SPRUCE_PLANKS, Replacement.apply(rules, tile).getBlock());
     }
 
     @Test

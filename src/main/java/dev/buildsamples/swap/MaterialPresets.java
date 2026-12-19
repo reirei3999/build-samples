@@ -266,7 +266,10 @@ public final class MaterialPresets {
         var replacement = new HashMap<Block, Block>();
         for (var source : ROOFS.values()) {
             source.forEach((shape, block) -> {
-                Block mapped = target.getOrDefault(shape, target.get("full"));
+                Block mapped = target.getOrDefault(shape, switch (shape) {
+                    case "chiseled", "cracked", "brick", "pillar" -> target.get("full");
+                    default -> block;
+                });
                 if (block != null && mapped != null) {
                     replacement.put(block, mapped);
                 }
