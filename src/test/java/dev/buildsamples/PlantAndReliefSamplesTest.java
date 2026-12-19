@@ -1,6 +1,7 @@
 package dev.buildsamples;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -99,6 +100,24 @@ class PlantAndReliefSamplesTest {
         materials.setWoodTarget("spruce");
         var sameWood = ReplacementParser.parse(materials.buildRuleTokens(arch), arch, null);
         assertSame(Blocks.OAK_SLAB, replace(sameWood, arch, new BlockPos(3, 4, 0)).getBlock());
+    }
+
+    @Test
+    void vineDecorationsDoNotSpreadByRandomTick() {
+        var plants = samples.values().stream().filter(sample -> sample.category() == Category.PLANT).toList();
+        assertTrue(plants.stream().flatMap(sample -> sample.cells().stream())
+                .noneMatch(cell -> cell.state().is(Blocks.VINE)));
+        var nook = sample("glowberry_vine_nook");
+        var tips = nook.cells().stream().filter(cell -> cell.state().is(Blocks.CAVE_VINES)).toList();
+        assertEquals(4, tips.size());
+        for (var tip : tips) {
+            assertEquals(BlockStateProperties.MAX_AGE_25, tip.state().getValue(BlockStateProperties.AGE_25));
+            assertFalse(tip.state().isRandomlyTicking(), tip.toString());
+        }
+        var ivy = sample("hanging_ivy_panel").cells().stream()
+                .filter(cell -> cell.state().is(Blocks.GLOW_LICHEN)).toList();
+        assertFalse(ivy.isEmpty());
+        assertTrue(ivy.stream().noneMatch(cell -> cell.state().isRandomlyTicking()));
     }
 
     @Test
