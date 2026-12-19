@@ -54,13 +54,21 @@ public final class SampleRegistry {
     }
 
     public List<BuildingSample> list(MinecraftServer server) {
-        return Stream.concat(builtIns.values().stream(), WorldSamples.get(server).samples().stream())
+        return listForWorld(WorldSamples.get(server));
+    }
+
+    List<BuildingSample> listForWorld(WorldSamples saved) {
+        var visibleBuiltIns = builtIns.values().stream().filter(sample -> saved.find(sample.id()) == null);
+        return Stream.concat(visibleBuiltIns, saved.samples().stream())
                 .sorted(Comparator.comparing(BuildingSample::id)).toList();
     }
 
     public Optional<BuildingSample> find(MinecraftServer server, Identifier id) {
-        BuildingSample builtIn = builtIns.get(id);
-        return Optional.ofNullable(builtIn != null ? builtIn : WorldSamples.get(server).find(id));
+        return findForWorld(WorldSamples.get(server), id);
+    }
+
+    Optional<BuildingSample> findForWorld(WorldSamples saved, Identifier id) {
+        return Optional.ofNullable(saved.find(id)).or(() -> Optional.ofNullable(builtIns.get(id)));
     }
 
     public void register(MinecraftServer server, BuildingSample sample) {

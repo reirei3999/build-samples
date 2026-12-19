@@ -50,7 +50,8 @@ class MedievalSamplesTest {
             assertTrue(sample.cells().stream().noneMatch(cell -> cell.state().isAir()), sample.id().toString());
         }
 
-        var gable = catalog.find(null, Identifier.parse("build_samples:aincrad_gable_roof")).orElseThrow();
+        var gable = samples.stream().filter(sample -> sample.id().equals(Identifier.parse("build_samples:aincrad_gable_roof")))
+                .findFirst().orElseThrow();
         var eastSlope = gable.cells().stream().filter(cell -> cell.offset().equals(BlockPos.ZERO)).findFirst().orElseThrow();
         var westSlope = gable.cells().stream().filter(cell -> cell.offset().equals(new BlockPos(6, 0, 0)))
                 .findFirst().orElseThrow();
