@@ -23,6 +23,7 @@ import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.storage.SavedDataStorage;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -203,5 +204,28 @@ class EditHistoryTest {
         assertEquals(Map.of(first, air, second, dirt), world);
         assertEquals(0, history.undoCount(player));
         assertEquals(1, history.redoCount(player));
+    }
+
+    @Test
+    void undoAndRedoAllowNeighborDerivedStateChanges() {
+        var history = new EditHistory();
+        UUID player = UUID.randomUUID();
+        var pos = new BlockPos(0, 64, 0);
+        var before = Blocks.OAK_FENCE.defaultBlockState();
+        var after = Blocks.SPRUCE_FENCE.defaultBlockState();
+        var world = new HashMap<>(Map.of(pos, after.setValue(BlockStateProperties.EAST, true)));
+        history.record(player, Level.OVERWORLD, new Edit(Optional.empty(), Optional.of(player),
+                List.of(new Change(pos, before, after))), "Swap");
+        EditHistory.StateApplier applier = (dimension, sampleId, expected, states) -> {
+            BuildEdits.checkExpectedStates(expected, world::get);
+            world.putAll(states);
+            return states.size();
+        };
+
+        assertEquals(1, history.undo(player, applier).changedBlocks());
+        assertEquals(before, world.get(pos));
+        world.put(pos, before.setValue(BlockStateProperties.EAST, true));
+        assertEquals(1, history.redo(player, applier).changedBlocks());
+        assertEquals(after, world.get(pos));
     }
 }

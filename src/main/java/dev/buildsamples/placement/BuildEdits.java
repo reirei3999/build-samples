@@ -112,7 +112,7 @@ public final class BuildEdits {
 
     public static void checkExpectedStates(Map<BlockPos, BlockState> expected, Function<BlockPos, BlockState> stateAt) {
         for (var entry : expected.entrySet()) {
-            if (stateAt.apply(entry.getKey()) != entry.getValue()) {
+            if (stateAt.apply(entry.getKey()).getBlock() != entry.getValue().getBlock()) {
                 throw new IllegalArgumentException(
                         "Cannot undo or redo: block changed at " + entry.getKey().toShortString());
             }
