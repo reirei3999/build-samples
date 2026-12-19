@@ -55,8 +55,20 @@ public final class BuildEdits {
             before.add(level.getBlockState(target.pos()));
         }
         for (Target target : targets) {
-            if (level.getBlockState(target.pos()) != target.state()) {
-                level.setBlock(target.pos(), target.state(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS);
+            BlockPos pos = target.pos();
+            BlockState state = target.state();
+            BlockState oldState = level.getBlockState(pos);
+            if (oldState != state) {
+                var data = sampleId.isEmpty() && oldState.hasBlockEntity() && oldState.getBlock() != state.getBlock()
+                        ? BlockEntityData.capture(level.getBlockEntity(pos), state, level.registryAccess())
+                        : Optional.<BlockEntityData>empty();
+                int flags = Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS;
+                if (data.isPresent()) {
+                    flags |= Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+                }
+                if (level.setBlock(pos, state, flags)) {
+                    data.ifPresent(saved -> saved.restore(level.getBlockEntity(pos), level.registryAccess()));
+                }
             }
         }
         var changes = new ArrayList<Change>();
