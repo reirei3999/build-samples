@@ -3,6 +3,7 @@ package dev.buildsamples.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.buildsamples.client.ui.SampleBrowserScreen;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.event.client.player.ClientHotbarScrollEvents;
@@ -95,6 +96,11 @@ public final class BuildSamplesClient implements ClientModInitializer {
 
     private static void registerClientEvents() {
         ClientTickEvents.END_CLIENT_TICK.register(BuildSamplesClient::onClientTick);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
+            if (mc.gui.screen() instanceof SampleBrowserScreen browser) {
+                browser.saveViewStateOnExit();
+            }
+        });
 
         ClientHotbarScrollEvents.ALLOW.register((inventory, currentSlot, targetSlot, deltaX, deltaY) -> {
             Minecraft mc = Minecraft.getInstance();
@@ -136,7 +142,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
         state.ensureCaptureDimension(mc.level.dimension());
 
         while (keyOpenBrowser.consumeClick()) {
-            mc.gui.setScreen(new SampleBrowserScreen(false));
+            mc.gui.setScreen(new SampleBrowserScreen());
         }
 
         while (keyUndo.consumeClick()) {
