@@ -183,11 +183,7 @@ public final class SampleBrowserScreen extends Screen {
         var state = GhostPreviewState.get();
         var selection = SampleBrowserState.resolveSelection(requestedId, ClientSampleStore.get().all(),
                 awaitingSampleSync);
-        pendingSampleId = selection.pendingId();
-        if (state.selectedSample() != selection.sample()) {
-            state.cancelPreview();
-            state.selectSample(selection.sample(), false);
-        }
+        pendingSampleId = state.restoreBrowserSelection(selection.sample()) ? selection.pendingId() : null;
     }
 
     @Override

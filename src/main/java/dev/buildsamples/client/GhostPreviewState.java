@@ -98,6 +98,17 @@ public final class GhostPreviewState {
         selectComposition(sample, null, activatePreview);
     }
 
+    public boolean restoreBrowserSelection(BuildingSample sample) {
+        if (composition != null && isPreviewActive()) {
+            return false;
+        }
+        if (selectedSample != sample) {
+            cancelPreview();
+            selectSample(sample, false);
+        }
+        return true;
+    }
+
     public Draft composition() {
         return composition;
     }
