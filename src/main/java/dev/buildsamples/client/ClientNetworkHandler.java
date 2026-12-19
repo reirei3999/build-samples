@@ -26,8 +26,13 @@ public final class ClientNetworkHandler {
                     ClientSampleStore.get().updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
                     var state = GhostPreviewState.get();
                     if (state.selectedSample() != null) {
-                        ClientSampleStore.get().find(state.selectedSample().id())
-                                .ifPresent(state::refreshSample);
+                        var store = ClientSampleStore.get();
+                        store.find(state.selectedSample().id()).ifPresentOrElse(
+                                state::refreshSample,
+                                () -> {
+                                    state.cancelPreview();
+                                    state.selectSample(store.all().isEmpty() ? null : store.all().getFirst(), false);
+                                });
                     }
                 }));
 
@@ -47,6 +52,7 @@ public final class ClientNetworkHandler {
                 client.execute(() -> {
                     ClientSampleStore.get().resetToBuiltIns();
                     GhostPreviewState.get().cancelPreview();
+                    GhostPreviewState.get().selectSample(null, false);
                     GhostPreviewState.get().clearCaptureSelection();
                 }));
     }
