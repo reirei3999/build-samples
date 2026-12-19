@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "build_samples",
+  "version": "${version}",
+  "name": "Build Samples",
+  "description": "Reusable, customizable building samples.",
+  "environment": "*",
+  "entrypoints": { "main": ["dev.buildsamples.BuildSamples"] },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.170.0"
+  }
+}
