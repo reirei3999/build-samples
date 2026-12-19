@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -35,6 +36,13 @@ public final class BuildSamplesClient implements ClientModInitializer {
     private static KeyMapping keyRedo;
     private static KeyMapping keyNudgeUp;
     private static KeyMapping keyNudgeDown;
+    private static KeyMapping keyNudgeWest;
+    private static KeyMapping keyNudgeEast;
+    private static KeyMapping keyNudgeNorth;
+    private static KeyMapping keyNudgeSouth;
+    private static KeyMapping keyLayerMode;
+    private static KeyMapping keyLayerUp;
+    private static KeyMapping keyLayerDown;
     private static KeyMapping keyCapturePos;
 
     @Override
@@ -69,8 +77,20 @@ public final class BuildSamplesClient implements ClientModInitializer {
                 "key.build_samples.nudge_up", InputConstants.Type.KEYBOARD, InputConstants.KEY_RBRACKET, CONTROLS_CATEGORY));
         keyNudgeDown = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.build_samples.nudge_down", InputConstants.Type.KEYBOARD, InputConstants.KEY_LBRACKET, CONTROLS_CATEGORY));
+        keyNudgeWest = registerPreviewKey("nudge_west", InputConstants.KEY_LEFT);
+        keyNudgeEast = registerPreviewKey("nudge_east", InputConstants.KEY_RIGHT);
+        keyNudgeNorth = registerPreviewKey("nudge_north", InputConstants.KEY_UP);
+        keyNudgeSouth = registerPreviewKey("nudge_south", InputConstants.KEY_DOWN);
+        keyLayerMode = registerPreviewKey("layer_mode", InputConstants.KEY_H);
+        keyLayerUp = registerPreviewKey("layer_up", InputConstants.KEY_PAGEUP);
+        keyLayerDown = registerPreviewKey("layer_down", InputConstants.KEY_PAGEDOWN);
         keyCapturePos = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.build_samples.capture_pos", InputConstants.Type.KEYBOARD, InputConstants.KEY_C, CONTROLS_CATEGORY));
+    }
+
+    private static KeyMapping registerPreviewKey(String action, int key) {
+        return KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.build_samples." + action, InputConstants.Type.KEYBOARD, key, CONTROLS_CATEGORY));
     }
 
     private static void registerClientEvents() {
@@ -176,6 +196,28 @@ public final class BuildSamplesClient implements ClientModInitializer {
             ClientSampleStore.get().showClientNotice(true, "Y offset: " + formatSigned(state.yOffset()));
         }
 
+        while (keyNudgeWest.consumeClick()) {
+            state.nudgeHorizontal(Direction.WEST);
+        }
+        while (keyNudgeEast.consumeClick()) {
+            state.nudgeHorizontal(Direction.EAST);
+        }
+        while (keyNudgeNorth.consumeClick()) {
+            state.nudgeHorizontal(Direction.NORTH);
+        }
+        while (keyNudgeSouth.consumeClick()) {
+            state.nudgeHorizontal(Direction.SOUTH);
+        }
+        while (keyLayerMode.consumeClick()) {
+            state.cycleLayerMode();
+        }
+        while (keyLayerUp.consumeClick()) {
+            state.adjustLayer(1);
+        }
+        while (keyLayerDown.consumeClick()) {
+            state.adjustLayer(-1);
+        }
+
         while (keyPlace.consumeClick()) {
             triggerPlacement(mc);
         }
@@ -215,6 +257,13 @@ public final class BuildSamplesClient implements ClientModInitializer {
         while (keyLock.consumeClick()) {}
         while (keyNudgeUp.consumeClick()) {}
         while (keyNudgeDown.consumeClick()) {}
+        while (keyNudgeWest.consumeClick()) {}
+        while (keyNudgeEast.consumeClick()) {}
+        while (keyNudgeNorth.consumeClick()) {}
+        while (keyNudgeSouth.consumeClick()) {}
+        while (keyLayerMode.consumeClick()) {}
+        while (keyLayerUp.consumeClick()) {}
+        while (keyLayerDown.consumeClick()) {}
         while (keyPlace.consumeClick()) {}
         while (keyCancel.consumeClick()) {}
     }

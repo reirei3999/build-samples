@@ -19,10 +19,16 @@ All keybindings are customizable under **Controls → Build Samples**:
 | `G` | Cycle grid snap (`1x` / `2x` / `4x` / `8x`) |
 | `K` | Lock / unlock preview position to inspect from all sides |
 | `[` / `]` | Nudge preview height Y `-1` / `+1` |
+| `Left` / `Right` | Nudge locked preview X `-1` / `+1` |
+| `Up` / `Down` | Nudge locked preview Z `-1` / `+1` |
+| `H` | Cycle preview layer mode (All layers / Single Y-layer / Up to Y) |
+| `Page Up` / `Page Down` | Raise / lower the preview slice by one block |
 | `Alt + Scroll` | Adjust air-placement distance (`3`–`32` blocks) |
 | `X` | Exit ghost preview mode |
 | `Z` / `Y` | Undo / Redo your last build edit |
 | `C` | Mark Pos 1 / Pos 2 in-world for custom sample capture |
+
+The HUD shows the layer mode and the selected Y relative to the sample origin. Slicing only changes what you see, not what is placed. Red outlines mark visible preview cells that would change existing non-air blocks; the HUD counts overlaps across the whole sample, including hidden layers.
 
 ## Commands
 
