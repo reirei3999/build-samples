@@ -268,6 +268,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
             var payload = state.renderedPlacement(mc.level);
             if (payload != null) {
                 ClientNetworkHandler.sendBatchPlacement(payload);
+                state.advanceVariationAfterPlacement();
             } else {
                 String error = state.batchError();
                 ClientSampleStore.get().showClientNotice(false, error == null
