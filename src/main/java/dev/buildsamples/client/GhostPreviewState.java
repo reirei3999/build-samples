@@ -335,6 +335,19 @@ public final class GhostPreviewState {
         return capturePos2;
     }
 
+    public CaptureSelection captureSelection() {
+        return capturePos1 == null || capturePos2 == null ? null : new CaptureSelection(capturePos1, capturePos2);
+    }
+
+    public void nudgeCaptureSelection(Direction face, boolean expand) {
+        var selection = captureSelection();
+        if (selection != null) {
+            var adjusted = selection.nudge(face, expand);
+            capturePos1 = adjusted.pos1();
+            capturePos2 = adjusted.pos2();
+        }
+    }
+
     public ResourceKey<Level> captureDimension() {
         return captureDimension;
     }
