@@ -63,6 +63,10 @@ public final class SampleRegistry {
         return WorldSamples.get(server).samples().stream().map(BuildingSample::id).sorted().toList();
     }
 
+    public List<Identifier> overrideIds(MinecraftServer server) {
+        return customIds(server).stream().filter(builtIns::containsKey).toList();
+    }
+
     List<BuildingSample> listForWorld(WorldSamples saved) {
         var visibleBuiltIns = builtIns.values().stream().filter(sample -> saved.find(sample.id()) == null);
         return Stream.concat(visibleBuiltIns, saved.samples().stream())
@@ -82,6 +86,18 @@ public final class SampleRegistry {
         if (builtIns.containsKey(sample.id()) || !WorldSamples.get(server).add(HouseComposer.withParts(sample))) {
             throw new IllegalArgumentException("Sample already exists: " + sample.id());
         }
+    }
+
+    public void saveEdit(MinecraftServer server, BuildingSample sample) {
+        saveEditForWorld(WorldSamples.get(server), sample);
+    }
+
+    void saveEditForWorld(WorldSamples saved, BuildingSample sample) {
+        sample.validate().getOrThrow(IllegalArgumentException::new);
+        if (findForWorld(saved, sample.id()).isEmpty()) {
+            throw new IllegalArgumentException("Unknown sample: " + sample.id());
+        }
+        saved.put(HouseComposer.withParts(sample));
     }
 
     public void rename(MinecraftServer server, Identifier id, Identifier newId) {

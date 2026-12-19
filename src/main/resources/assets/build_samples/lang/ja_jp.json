@@ -93,6 +93,8 @@
   "screen.build_samples.library.refresh": "更新 (%s/%s)",
   "screen.build_samples.library.rename": "名前を変更",
   "screen.build_samples.library.delete": "削除",
+  "screen.build_samples.library.reset": "組み込みに戻す",
+  "screen.build_samples.library.confirm_reset": "リセットを確定",
   "screen.build_samples.library.confirm_delete": "削除を確定",
   "screen.build_samples.library.name": "サンプル名または namespace:name",
   "screen.build_samples.library.invalid_name": "有効なサンプル名または namespace:name を入力してください",
@@ -202,6 +204,9 @@
   "screen.build_samples.capture.id_label": "サンプルID (例: sao:gate_arch):",
   "screen.build_samples.capture.category": "カテゴリ",
   "screen.build_samples.capture.submit": "選択範囲をサンプル登録",
+  "screen.build_samples.capture.save_edit": "保存",
+  "screen.build_samples.edit": "編集",
+  "hud.build_samples.save_edit": "ブロックを編集し、%s キーを押して保存をクリック",
   "screen.build_samples.capture.err_pos": "先に Pos1 と Pos2 の両方を指定してください。",
   "screen.build_samples.capture.err_id": "有効なサンプルIDを入力してください (英小文字・数字・_・:・/)。",
 

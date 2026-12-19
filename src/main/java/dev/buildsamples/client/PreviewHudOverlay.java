@@ -124,6 +124,10 @@ public final class PreviewHudOverlay {
             } else {
                 detail = Component.translatable("hud.build_samples.capture_second", p2.toShortString()).getString();
             }
+            if (state.editingSampleId() != null && selection != null) {
+                detail = Component.translatable("hud.build_samples.save_edit",
+                        BuildSamplesClient.openBrowserKey()).getString();
+            }
             title = truncate(font, title, screenWidth - 32);
             detail = truncate(font, detail, screenWidth - 32);
             int boxW = Math.max(font.width(title), font.width(detail)) + 16;
