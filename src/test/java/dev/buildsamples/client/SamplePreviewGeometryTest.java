@@ -28,7 +28,7 @@ class SamplePreviewGeometryTest {
     void browserAndGhostPreviewsUseTheSamePartMixRegardlessOfOrigin() {
         var sample = new BuildingSample(Identifier.parse("build_samples:mixed_preview"), BuildingSample.Category.OTHER,
                 List.of(new BuildingSample.Cell(BlockPos.ZERO, Blocks.COBBLESTONE.defaultBlockState(), "wall", "wall_north"),
-                        new BuildingSample.Cell(BlockPos.EAST, Blocks.COBBLESTONE.defaultBlockState(), "wall", "wall_south")));
+                        new BuildingSample.Cell(BlockPos.ZERO.east(), Blocks.COBBLESTONE.defaultBlockState(), "wall", "wall_south")));
         var state = new GhostPreviewState();
         state.selectSample(sample, false);
         state.materials().setMix("part/wall_north", "stone_bricks*1,mossy_stone_bricks*1~42");
