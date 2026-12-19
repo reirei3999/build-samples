@@ -1,12 +1,14 @@
 package dev.buildsamples.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.placement.SampleTransform;
 import java.util.List;
+import java.util.stream.IntStream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
@@ -42,6 +44,20 @@ class SamplePreviewGeometryTest {
         assertSame(mixedState, ghost.blocks().getFirst().state());
         assertSame(Blocks.COBBLESTONE, browser.blocks().getLast().state().getBlock());
         assertSame(browser.blocks().getLast().state(), ghost.blocks().getLast().state());
+    }
+
+    @Test
+    void worldSeededWeatheringVariesWithThePreviewOrigin() {
+        var sample = new BuildingSample(Identifier.parse("build_samples:weathered_preview"), BuildingSample.Category.WALL,
+                IntStream.range(0, 64).mapToObj(i -> new BuildingSample.Cell(new BlockPos(i % 8, i / 8, 0),
+                        Blocks.STONE_BRICKS.defaultBlockState(), "wall")).toList());
+        var transform = new SampleTransform(Rotation.NONE, Mirror.NONE);
+        var tokens = List.of("weather_weathered", "seed=world");
+        var near = SamplePreviewGeometry.resolve(sample, BlockPos.ZERO, transform, tokens, null);
+        var far = SamplePreviewGeometry.resolve(sample, new BlockPos(110, 64, -40), transform, tokens, null);
+
+        assertNotEquals(near.blocks().stream().map(block -> block.state()).toList(),
+                far.blocks().stream().map(block -> block.state()).toList());
     }
 
     @Test

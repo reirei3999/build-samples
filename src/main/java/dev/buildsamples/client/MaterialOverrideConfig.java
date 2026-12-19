@@ -1,7 +1,10 @@
 package dev.buildsamples.client;
 
 import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.swap.MaterialPalette;
 import dev.buildsamples.swap.MaterialPresets;
+import dev.buildsamples.swap.VariationSeedMode;
+import dev.buildsamples.swap.WeatheringMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -10,12 +13,24 @@ import java.util.Map;
 import java.util.Set;
 
 public final class MaterialOverrideConfig {
+    private String activePaletteId;
     private String themePreset;
     private String woodTarget;
     private String stoneTarget;
     private final Map<String, String> roleTargets = new LinkedHashMap<>();
     private final Map<String, String> mixes = new LinkedHashMap<>();
     private String customRules = "";
+    private WeatheringMode weatheringMode = WeatheringMode.OFF;
+    private VariationSeedMode variationSeedMode = VariationSeedMode.PER_PLACEMENT;
+    private long variationSeed = 1L;
+
+    public String activePaletteId() {
+        return activePaletteId;
+    }
+
+    public void setActivePaletteId(String activePaletteId) {
+        this.activePaletteId = normalize(activePaletteId);
+    }
 
     public String themePreset() {
         return themePreset;
@@ -79,18 +94,100 @@ public final class MaterialOverrideConfig {
         this.customRules = customRules == null ? "" : customRules.strip();
     }
 
+    public WeatheringMode weatheringMode() {
+        return weatheringMode;
+    }
+
+    public void setWeatheringMode(WeatheringMode mode) {
+        this.weatheringMode = mode == null ? WeatheringMode.OFF : mode;
+    }
+
+    public void cycleWeatheringMode() {
+        this.weatheringMode = weatheringMode.next();
+    }
+
+    public VariationSeedMode variationSeedMode() {
+        return variationSeedMode;
+    }
+
+    public void setVariationSeedMode(VariationSeedMode mode) {
+        this.variationSeedMode = mode == null ? VariationSeedMode.PER_PLACEMENT : mode;
+    }
+
+    public void toggleVariationSeedMode() {
+        this.variationSeedMode = variationSeedMode.toggle();
+    }
+
+    public long variationSeed() {
+        return variationSeed;
+    }
+
+    public void setVariationSeed(long seed) {
+        this.variationSeed = seed;
+    }
+
+    public long advanceVariationSeed() {
+        variationSeed = variationSeed == Long.MAX_VALUE ? 1L : variationSeed + 1L;
+        return variationSeed;
+    }
+
+    public void applyPalette(MaterialPalette palette) {
+        reset();
+        if (palette == null) {
+            return;
+        }
+        this.activePaletteId = palette.id();
+        this.themePreset = palette.themePreset();
+        this.woodTarget = palette.wood();
+        this.stoneTarget = palette.stone();
+        palette.allRoleTargets().forEach(this::setRoleTarget);
+        this.customRules = palette.customRules();
+        this.weatheringMode = palette.weathering();
+        this.variationSeedMode = palette.seedMode();
+    }
+
+    public MaterialPalette toPalette(String id, String displayName) {
+        var extraRoles = new LinkedHashMap<String, String>();
+        for (var entry : roleTargets.entrySet()) {
+            if (!MaterialPalette.CORE_ROLES.contains(entry.getKey())) {
+                extraRoles.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return new MaterialPalette(
+                id,
+                displayName,
+                themePreset,
+                woodTarget,
+                stoneTarget,
+                roleTargets.get("wall"),
+                roleTargets.get("roof"),
+                roleTargets.get("frame"),
+                roleTargets.get("trim"),
+                roleTargets.get("floor"),
+                roleTargets.get("glass"),
+                roleTargets.get("foliage"),
+                extraRoles,
+                customRules,
+                weatheringMode,
+                variationSeedMode);
+    }
+
     public void reset() {
+        activePaletteId = null;
         themePreset = null;
         woodTarget = null;
         stoneTarget = null;
         roleTargets.clear();
         mixes.clear();
         customRules = "";
+        weatheringMode = WeatheringMode.OFF;
+        variationSeedMode = VariationSeedMode.PER_PLACEMENT;
+        variationSeed = 1L;
     }
 
     public boolean hasAnyOverrides() {
-        return themePreset != null || woodTarget != null || stoneTarget != null
-                || !roleTargets.isEmpty() || !mixes.isEmpty() || !customRules.isEmpty();
+        return activePaletteId != null || themePreset != null || woodTarget != null || stoneTarget != null
+                || !roleTargets.isEmpty() || !mixes.isEmpty() || !customRules.isEmpty() || weatheringMode.isEnabled();
     }
 
     public List<String> buildRuleTokens(BuildingSample sample) {
@@ -106,8 +203,12 @@ public final class MaterialOverrideConfig {
         Set<String> sampleParts = new LinkedHashSet<>();
         Set<String> allWoodFamilies = new LinkedHashSet<>();
         Set<String> allStoneFamilies = new LinkedHashSet<>();
+        Set<String> allGlassFamilies = new LinkedHashSet<>();
+        Set<String> allFoliageFamilies = new LinkedHashSet<>();
         Map<String, Set<String>> roleWoodFamilies = new LinkedHashMap<>();
         Map<String, Set<String>> roleStoneFamilies = new LinkedHashMap<>();
+        Map<String, Set<String>> roleGlassFamilies = new LinkedHashMap<>();
+        Map<String, Set<String>> roleFoliageFamilies = new LinkedHashMap<>();
 
         Iterable<BuildingSample.Cell> cells = () -> samples.stream().flatMap(sample -> sample.cells().stream()).iterator();
         for (var cell : cells) {
@@ -115,20 +216,33 @@ public final class MaterialOverrideConfig {
                 sampleParts.add("part/" + cell.part());
             }
             String role = cell.role();
-            if (role != null && !role.isEmpty()) {
+            boolean hasRole = role != null && !role.isEmpty();
+            if (hasRole) {
                 sampleRoles.add(role);
             }
             var block = cell.state().getBlock();
             MaterialPresets.woodFamilyOf(block).ifPresent(family -> {
                 allWoodFamilies.add(family);
-                if (role != null && !role.isEmpty()) {
+                if (hasRole) {
                     roleWoodFamilies.computeIfAbsent(role, ignored -> new LinkedHashSet<>()).add(family);
                 }
             });
             MaterialPresets.stoneFamilyOf(block).ifPresent(family -> {
                 allStoneFamilies.add(family);
-                if (role != null && !role.isEmpty()) {
+                if (hasRole) {
                     roleStoneFamilies.computeIfAbsent(role, ignored -> new LinkedHashSet<>()).add(family);
+                }
+            });
+            MaterialPresets.glassFamilyOf(block).ifPresent(family -> {
+                allGlassFamilies.add(family);
+                if (hasRole) {
+                    roleGlassFamilies.computeIfAbsent(role, ignored -> new LinkedHashSet<>()).add(family);
+                }
+            });
+            MaterialPresets.foliageFamilyOf(block).ifPresent(family -> {
+                allFoliageFamilies.add(family);
+                if (hasRole) {
+                    roleFoliageFamilies.computeIfAbsent(role, ignored -> new LinkedHashSet<>()).add(family);
                 }
             });
         }
@@ -147,7 +261,33 @@ public final class MaterialOverrideConfig {
         // Role-specific overrides before global defaults
         var woodSet = Set.copyOf(MaterialPresets.woodFamilies());
         var stoneSet = Set.copyOf(MaterialPresets.stoneFamilies());
-        for (var entry : roleTargets.entrySet()) {
+        var glassSet = Set.copyOf(MaterialPresets.glassFamilies());
+        var foliageSet = Set.copyOf(MaterialPresets.foliageFamilies());
+
+        var effectiveRoles = new LinkedHashMap<String, String>(roleTargets);
+        String glassTarget = roleTargets.get("glass");
+        boolean glassMatchedRole = false;
+        if (glassTarget != null) {
+            if (sampleRoles.contains("glass")) {
+                glassMatchedRole = true;
+            }
+            if (sampleRoles.contains("window") && !effectiveRoles.containsKey("window")) {
+                effectiveRoles.put("window", glassTarget);
+                glassMatchedRole = true;
+            }
+        }
+        String foliageTarget = roleTargets.get("foliage");
+        boolean foliageMatchedRole = false;
+        if (foliageTarget != null) {
+            for (String foliageRole : List.of("foliage", "leaves", "plant")) {
+                if (sampleRoles.contains(foliageRole)) {
+                    effectiveRoles.putIfAbsent(foliageRole, foliageTarget);
+                    foliageMatchedRole = true;
+                }
+            }
+        }
+
+        for (var entry : effectiveRoles.entrySet()) {
             String role = entry.getKey();
             String target = entry.getValue();
             if (!sampleRoles.contains(role)) {
@@ -159,6 +299,14 @@ public final class MaterialOverrideConfig {
                 }
             } else if (stoneSet.contains(target)) {
                 for (String source : roleStoneFamilies.getOrDefault(role, Set.of())) {
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
+                }
+            } else if (glassSet.contains(target)) {
+                for (String source : roleGlassFamilies.getOrDefault(role, Set.of())) {
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
+                }
+            } else if (foliageSet.contains(target)) {
+                for (String source : roleFoliageFamilies.getOrDefault(role, Set.of())) {
                     tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
             } else {
@@ -202,15 +350,44 @@ public final class MaterialOverrideConfig {
             }
         }
 
+        // Fallback global glass & foliage presets when a palette specifies them for samples without those role names
+        if (glassTarget != null && !glassMatchedRole && glassSet.contains(glassTarget)) {
+            for (String source : allGlassFamilies) {
+                if (!source.equals(glassTarget)) {
+                    tokens.add(source + "_to_" + glassTarget);
+                }
+            }
+        }
+        if (foliageTarget != null && !foliageMatchedRole && foliageSet.contains(foliageTarget)) {
+            for (String source : allFoliageFamilies) {
+                if (!source.equals(foliageTarget)) {
+                    tokens.add(source + "_to_" + foliageTarget);
+                }
+            }
+        }
+
         // Theme preset (lowest priority so role/custom/wood/stone overrides win on top of a theme)
         if (themePreset != null && MaterialPresets.isTheme(themePreset)) {
             tokens.add(themePreset);
+        }
+
+        // Weathering post-pass + deterministic per-placement or world-coordinate seed
+        if (weatheringMode.isEnabled()) {
+            tokens.add(weatheringMode.presetName());
+            if (variationSeedMode == VariationSeedMode.WORLD_COORDS) {
+                tokens.add("seed=world");
+            } else {
+                tokens.add("seed=" + variationSeed);
+            }
         }
         return List.copyOf(tokens);
     }
 
     public String summaryText() {
         var parts = new ArrayList<String>();
+        if (activePaletteId != null) {
+            parts.add("Set:" + activePaletteId);
+        }
         if (themePreset != null) {
             parts.add("Theme:" + themePreset.replaceFirst("^theme_", ""));
         }
@@ -224,6 +401,11 @@ public final class MaterialOverrideConfig {
         mixes.keySet().forEach(scope -> parts.add("@" + scope));
         if (!customRules.isEmpty()) {
             parts.add("Custom");
+        }
+        if (weatheringMode.isEnabled()) {
+            String seedTag = variationSeedMode == VariationSeedMode.WORLD_COORDS
+                    ? "World" : "#" + variationSeed;
+            parts.add("W:" + weatheringMode.serializedName() + "(" + seedTag + ")");
         }
         return parts.isEmpty() ? "Default" : String.join(" | ", parts);
     }

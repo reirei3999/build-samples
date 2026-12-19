@@ -338,6 +338,14 @@ public final class GhostPreviewState {
         return materials;
     }
 
+    public void advanceVariationAfterPlacement() {
+        if (materials.weatheringMode().isEnabled()
+                && materials.variationSeedMode() == dev.buildsamples.swap.VariationSeedMode.PER_PLACEMENT) {
+            materials.advanceVariationSeed();
+            invalidateCache();
+        }
+    }
+
     public SampleTransform transform() {
         return new SampleTransform(rotation, mirror);
     }

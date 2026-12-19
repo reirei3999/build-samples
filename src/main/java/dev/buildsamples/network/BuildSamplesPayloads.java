@@ -40,6 +40,8 @@ public final class BuildSamplesPayloads {
                 CustomSampleIdsPayload.TYPE, CustomSampleIdsPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
         PayloadTypeRegistry.clientboundPlay().registerLarge(
                 SchematicFilesPayload.TYPE, SchematicFilesPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
+        PayloadTypeRegistry.clientboundPlay().register(
+                ApplyPalettePayload.TYPE, ApplyPalettePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 RequestSyncPayload.TYPE, RequestSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
@@ -379,6 +381,22 @@ public final class BuildSamplesPayloads {
                 new Type<>(Identifier.fromNamespaceAndPath("build_samples", "delete_sample"));
         public static final StreamCodec<RegistryFriendlyByteBuf, DeleteSamplePayload> STREAM_CODEC =
                 Identifier.STREAM_CODEC.map(DeleteSamplePayload::new, DeleteSamplePayload::sampleId).cast();
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ApplyPalettePayload(String paletteJson) implements CustomPacketPayload {
+        public static final Type<ApplyPalettePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "apply_palette"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ApplyPalettePayload> STREAM_CODEC =
+                ByteBufCodecs.stringUtf8(32768).map(ApplyPalettePayload::new, ApplyPalettePayload::paletteJson).cast();
+
+        public ApplyPalettePayload {
+            paletteJson = paletteJson == null ? "" : paletteJson;
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
