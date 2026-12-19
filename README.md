@@ -69,6 +69,7 @@ The server creates `config/build-samples.json` at startup if it is missing. Rest
 - Placement, swapping, capture, import, and undo/redo require the configured OP level (0–4) **or** creative mode when `allowCreative` is true. Set it to false to require OP permission even for creative players.
 - `maxBlockVolume` (1–32768) counts the full selection, schematic dimensions, or the sample's bounding box, including empty space. A swap also cannot change more blocks than the limit after including linked halves.
 - `allowedDimensions` accepts dimension IDs such as `minecraft:overworld`; an empty list allows all dimensions. Undo/redo checks the saved edit's dimension.
+- Placement, swaps, and undo/redo respect the server's spawn protection, even when creative mode grants Build Samples permission.
 - A placement or swap that would change **more than** `overwriteWarningThreshold` existing non-air blocks waits for the same player to run `/buildsamples confirm` within 30 seconds, including placements from the ghost preview. Confirmation requires the original dimension and unchanged, loaded target blocks. Non-player sources cannot confirm these edits.
 
 ## 屋根・建築講座を参考にしたサンプル

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -151,6 +152,12 @@ public final class BuildEdits {
 
     private static Edit apply(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
                               List<Target> targets) {
+        var server = level.getServer();
+        var player = actor.map(server.getPlayerList()::getPlayer).orElse(null);
+        if (player != null) {
+            checkSpawnProtection(targets.stream().map(Target::pos)::iterator,
+                    pos -> server.isUnderSpawnProtection(level, pos, player));
+        }
         var before = new ArrayList<BlockState>(targets.size());
         for (Target target : targets) {
             before.add(level.getBlockState(target.pos()));
@@ -217,6 +224,14 @@ public final class BuildEdits {
     }
 
     private record Target(BlockPos pos, BlockState state) {}
+
+    static void checkSpawnProtection(Iterable<BlockPos> targets, Predicate<BlockPos> isProtected) {
+        for (BlockPos pos : targets) {
+            if (isProtected.test(pos)) {
+                throw new IllegalArgumentException("Edit touches a spawn-protected position: " + pos.toShortString());
+            }
+        }
+    }
 
     public static final class Plan {
         private final ServerLevel level;
