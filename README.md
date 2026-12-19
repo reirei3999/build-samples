@@ -30,6 +30,10 @@ All keybindings are customizable under **Controls → Build Samples**:
 
 The HUD shows the layer mode and the selected Y relative to the sample origin. Slicing only changes what you see, not what is placed. Red outlines mark visible preview cells that would change existing non-air blocks; the HUD counts overlaps across the whole sample, including hidden layers.
 
+- **Import:** As a game master, put a `.schem` or `.schematic` file in the server's `config/build_samples/schematics/` folder (your local config in single-player). Open **Browse → Import**, select a file, choose its category and sample name, and click **Import**.
+- **Manage:** Select a captured or imported sample and click **Manage** to rename it or confirm deletion. Changes are saved in the current world and synced to connected clients. Built-in samples cannot be changed.
+- **Favorites:** Select any sample and click **Pin** or **Unpin**. Use **Favorites** at the top of the browser to show only pinned samples. Pins are saved by sample ID in your client config and are not shared with the server.
+
 ## Commands
 
 | Command | Example |

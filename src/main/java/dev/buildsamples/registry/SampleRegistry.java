@@ -58,6 +58,10 @@ public final class SampleRegistry {
         return listForWorld(WorldSamples.get(server));
     }
 
+    public List<Identifier> customIds(MinecraftServer server) {
+        return WorldSamples.get(server).samples().stream().map(BuildingSample::id).sorted().toList();
+    }
+
     List<BuildingSample> listForWorld(WorldSamples saved) {
         var visibleBuiltIns = builtIns.values().stream().filter(sample -> saved.find(sample.id()) == null);
         return Stream.concat(visibleBuiltIns, saved.samples().stream())
@@ -76,6 +80,34 @@ public final class SampleRegistry {
         sample.validate().getOrThrow(IllegalArgumentException::new);
         if (builtIns.containsKey(sample.id()) || !WorldSamples.get(server).add(sample)) {
             throw new IllegalArgumentException("Sample already exists: " + sample.id());
+        }
+    }
+
+    public void rename(MinecraftServer server, Identifier id, Identifier newId) {
+        renameForWorld(WorldSamples.get(server), id, newId);
+    }
+
+    void renameForWorld(WorldSamples saved, Identifier id, Identifier newId) {
+        BuildingSample sample = saved.find(id);
+        if (sample == null) {
+            throw new IllegalArgumentException("Not a custom sample: " + id);
+        }
+        if (newId.getPath().isEmpty()) {
+            throw new IllegalArgumentException("Sample name cannot be empty");
+        }
+        if (builtIns.containsKey(newId) || !saved.add(new BuildingSample(newId, sample.category(), sample.cells()))) {
+            throw new IllegalArgumentException("Sample already exists: " + newId);
+        }
+        saved.remove(id);
+    }
+
+    public void delete(MinecraftServer server, Identifier id) {
+        deleteForWorld(WorldSamples.get(server), id);
+    }
+
+    void deleteForWorld(WorldSamples saved, Identifier id) {
+        if (!saved.remove(id)) {
+            throw new IllegalArgumentException("Not a custom sample: " + id);
         }
     }
 }

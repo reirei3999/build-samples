@@ -2,6 +2,7 @@ package dev.buildsamples.registry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.api.BuildingSample;
@@ -28,6 +29,40 @@ class WorldSamplesTest {
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void renameAndDeleteCustomSamplesPersistAndProtectBuiltIns(@TempDir Path dir) {
+        var id = Identifier.parse("test:custom");
+        var newId = Identifier.parse("test:renamed");
+        var otherId = Identifier.parse("test:other");
+        var registry = SampleRegistry.loadBuiltIns();
+        var builtIn = Identifier.parse("build_samples:stone_wall");
+        var cells = List.of(new BuildingSample.Cell(BlockPos.ZERO, Blocks.STONE.defaultBlockState(), "wall"));
+        var sample = new BuildingSample(id, BuildingSample.Category.WALL, cells);
+        var registries = HolderLookup.Provider.create(Stream.of(BuiltInRegistries.BLOCK));
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            var saved = storage.computeIfAbsent(WorldSamples.TYPE);
+            assertTrue(saved.add(sample));
+            assertTrue(saved.add(new BuildingSample(otherId, sample.category(), cells)));
+            assertThrows(IllegalArgumentException.class, () -> registry.renameForWorld(saved, id, otherId));
+            assertThrows(IllegalArgumentException.class, () -> registry.renameForWorld(saved, id, builtIn));
+            assertThrows(IllegalArgumentException.class, () -> registry.renameForWorld(saved, builtIn, newId));
+            assertThrows(IllegalArgumentException.class, () -> registry.deleteForWorld(saved, builtIn));
+            assertEquals(sample, registry.findForWorld(saved, id).orElseThrow());
+            registry.renameForWorld(saved, id, newId);
+            registry.deleteForWorld(saved, otherId);
+            assertThrows(IllegalArgumentException.class, () -> registry.deleteForWorld(saved, otherId));
+            storage.saveAndJoin();
+        }
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            var saved = storage.computeIfAbsent(WorldSamples.TYPE);
+            assertTrue(registry.findForWorld(saved, id).isEmpty());
+            assertTrue(registry.findForWorld(saved, otherId).isEmpty());
+            assertTrue(registry.findForWorld(saved, builtIn).isPresent());
+            assertEquals(new BuildingSample(newId, sample.category(), cells),
+                    registry.findForWorld(saved, newId).orElseThrow());
+        }
     }
 
     @Test
