@@ -8,6 +8,7 @@ import dev.buildsamples.client.ClientSampleStore;
 import dev.buildsamples.client.GhostPreviewState;
 import dev.buildsamples.swap.MaterialPresets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -724,7 +725,7 @@ public final class SampleBrowserScreen extends Screen {
         var list = new ArrayList<Category>(Category.values().length + 1);
         list.add(null);
         list.addAll(List.of(Category.values()));
-        return List.copyOf(list);
+        return Collections.unmodifiableList(list);
     }
 
     private static List<String> buildRoleFamilyOptions() {
