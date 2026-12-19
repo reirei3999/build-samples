@@ -2,6 +2,7 @@ package dev.buildsamples;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,6 +25,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +61,65 @@ class MedievalSamplesTest {
         assertSame(Blocks.DEEPSLATE_TILE_STAIRS, eastSlope.state().getBlock());
         assertEquals(Direction.EAST, eastSlope.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
         assertEquals(Direction.WEST, westSlope.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+    }
+
+    @Test
+    void guideSamplesRegisterWithThemedCellsThatPreserveTheirStateProperties() {
+        var samples = catalog.builtIns().stream().collect(Collectors.toMap(BuildingSample::id, sample -> sample));
+        var expected = Map.of(
+                Category.ROOF, List.of("bargeboard_gable_roof", "long_ridge_hip_roof", "barn_gambrel_roof",
+                        "terraced_mansard_roof", "steep_a_frame_roof", "octagonal_conical_cap",
+                        "shallow_shed_roof", "gabled_dormer_roof"),
+                Category.WALL, List.of("recessed_timber_facade"),
+                Category.WINDOW, List.of("projecting_bay_window"),
+                Category.PROP, List.of("corbelled_twin_flue_chimney"),
+                Category.OTHER, List.of("dormer_hearth_cottage", "hip_roof_bay_workshop"));
+        expected.forEach((category, names) -> names.forEach(name -> {
+            var sample = samples.get(Identifier.parse("build_samples:" + name));
+            assertNotNull(sample, name);
+            assertEquals(category, sample.category(), name);
+            for (String themeName : MaterialPresets.themeNames()) {
+                var theme = MaterialPresets.find(themeName).orElseThrow();
+                for (var cell : sample.cells()) {
+                    String detail = name + " " + cell.offset() + " " + themeName;
+                    assertFalse(cell.role().isEmpty(), detail);
+                    var themed = theme.replace(cell.state(), cell.role())
+                            .orElseThrow(() -> new AssertionError(detail + " has no themed replacement"));
+                    assertFalse(themed.isAir(), detail);
+                    assertEquals(cell.state().getValues().collect(Collectors.toSet()),
+                            themed.getValues().collect(Collectors.toSet()), detail);
+                }
+            }
+        }));
+    }
+
+    @Test
+    void guideBuildingsHaveUnobstructedFrontStepsAndDoors() {
+        Map.of("dormer_hearth_cottage", new BlockPos(6, 0, 0),
+                "hip_roof_bay_workshop", new BlockPos(6, 0, 1)).forEach((name, stepPos) -> {
+            var id = Identifier.parse("build_samples:" + name);
+            var sample = catalog.builtIns().stream().filter(candidate -> candidate.id().equals(id))
+                    .findFirst().orElseThrow();
+            var cells = sample.cells().stream().collect(Collectors.toMap(BuildingSample.Cell::offset,
+                    BuildingSample.Cell::state));
+            var step = cells.get(stepPos);
+            assertNotNull(step, name);
+            assertSame(Blocks.STONE_BRICK_STAIRS, step.getBlock(), name);
+            assertEquals(Direction.SOUTH, step.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
+            var threshold = stepPos.south();
+            assertSame(Blocks.STONE_BRICKS, cells.get(threshold).getBlock(), name);
+            assertSame(Blocks.SPRUCE_PLANKS, cells.get(threshold.south()).getBlock(), name);
+            for (var half : DoubleBlockHalf.values()) {
+                int height = half == DoubleBlockHalf.LOWER ? 1 : 2;
+                var door = cells.get(threshold.above(height));
+                assertNotNull(door, name + " " + half);
+                assertSame(Blocks.SPRUCE_DOOR, door.getBlock(), name);
+                assertEquals(Direction.NORTH, door.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
+                assertEquals(half, door.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF), name);
+                assertFalse(cells.containsKey(stepPos.above(height)), name + " blocked exterior");
+                assertFalse(cells.containsKey(threshold.south().above(height)), name + " blocked interior");
+            }
+        });
     }
 
     @Test
