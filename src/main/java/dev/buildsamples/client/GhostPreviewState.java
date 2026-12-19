@@ -32,6 +32,11 @@ public final class GhostPreviewState {
     private int yOffset = 0;
     private BlockPos lockedOrigin;
     private BlockPos lastComputedOrigin = BlockPos.ZERO;
+    private PreviewLayerMode layerMode = PreviewLayerMode.ALL;
+    private int layerY;
+    private int minLayerY;
+    private int maxLayerY;
+    private int overlapCount;
     private final MaterialOverrideConfig materials = new MaterialOverrideConfig();
 
     private BlockPos capturePos1;
@@ -60,6 +65,8 @@ public final class GhostPreviewState {
     public void selectSample(BuildingSample sample, boolean activatePreview) {
         this.selectedSample = sample;
         this.lockedOrigin = null;
+        updateLayerRange();
+        layerY = minLayerY;
         if (activatePreview && sample != null) {
             this.previewActive = true;
         }
@@ -71,6 +78,7 @@ public final class GhostPreviewState {
             return;
         }
         this.selectedSample = updated;
+        updateLayerRange();
         invalidateCache();
     }
 
@@ -138,7 +146,55 @@ public final class GhostPreviewState {
     }
 
     public void nudgeY(int delta) {
-        yOffset = Math.max(-32, Math.min(32, yOffset + delta));
+        int nextOffset = Math.clamp(yOffset + delta, -32, 32);
+        if (lockedOrigin != null) {
+            lockedOrigin = lockedOrigin.offset(0, nextOffset - yOffset, 0);
+        }
+        yOffset = nextOffset;
+    }
+
+    void nudgeHorizontal(Direction direction) {
+        if (lockedOrigin != null && direction.getStepY() == 0) {
+            lockedOrigin = lockedOrigin.relative(direction);
+        }
+    }
+
+    PreviewLayerMode layerMode() {
+        return layerMode;
+    }
+
+    int layerY() {
+        return layerY;
+    }
+
+    void cycleLayerMode() {
+        layerMode = layerMode.next();
+    }
+
+    void adjustLayer(int delta) {
+        layerY = Math.clamp(layerY + delta, minLayerY, maxLayerY);
+    }
+
+    int overlapCount() {
+        return overlapCount;
+    }
+
+    void setOverlapCount(int count) {
+        overlapCount = count;
+    }
+
+    private void updateLayerRange() {
+        minLayerY = maxLayerY = 0;
+        if (selectedSample != null && !selectedSample.cells().isEmpty()) {
+            minLayerY = Integer.MAX_VALUE;
+            maxLayerY = Integer.MIN_VALUE;
+            for (var cell : selectedSample.cells()) {
+                int y = cell.offset().getY();
+                minLayerY = Math.min(minLayerY, y);
+                maxLayerY = Math.max(maxLayerY, y);
+            }
+        }
+        layerY = Math.clamp(layerY, minLayerY, maxLayerY);
     }
 
     public void resetTransform() {
@@ -305,6 +361,7 @@ public final class GhostPreviewState {
         cachedOrigin = null;
         cachedBlocks = List.of();
         cachedBounds = null;
+        overlapCount = 0;
     }
 
     public static int snapCoord(int value, int snap) {
@@ -331,7 +388,11 @@ public final class GhostPreviewState {
         };
     }
 
-    public record PreviewBlock(BlockPos pos, BlockState state) {}
+    public record PreviewBlock(BlockPos pos, BlockState state) {
+        boolean overwrites(BlockState existing) {
+            return !existing.isAir() && existing != state;
+        }
+    }
 
     public record Bounds(BlockPos min, BlockPos max) {}
 

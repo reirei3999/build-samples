@@ -57,16 +57,23 @@ public final class PreviewHudOverlay {
             String line3 = state.materials().hasAnyOverrides()
                     ? "Mat: " + state.materials().summaryText()
                     : Component.translatable("hud.build_samples.controls").getString();
+            String layer = switch (state.layerMode()) {
+                case ALL -> Component.translatable("hud.build_samples.layer.all").getString();
+                case SINGLE -> Component.translatable("hud.build_samples.layer.single", state.layerY()).getString();
+                case UP_TO -> Component.translatable("hud.build_samples.layer.up_to", state.layerY()).getString();
+            };
+            String overlap = Component.translatable("hud.build_samples.overlap", state.overlapCount()).getString();
 
             line1 = truncate(font, line1, maxInnerW);
             line2 = truncate(font, line2, maxInnerW);
             line3 = truncate(font, line3, maxInnerW);
 
             int maxTextW = Math.max(font.width(line1), Math.max(font.width(line2), font.width(line3)));
-            int boxW = Math.min(screenWidth - 16, maxTextW + 20);
-            int boxH = 40;
+            int statusW = font.width(layer) + 12 + font.width(overlap);
+            int boxW = Math.min(screenWidth - 16, Math.max(maxTextW, statusW) + 20);
+            int boxH = 51;
             int x = (screenWidth - boxW) / 2;
-            int y = screenHeight - 98;
+            int y = screenHeight - 109;
             int borderColor = state.isLocked() ? 0xFFFFC83D : 0xFF38D9FF;
 
             graphics.fill(x, y, x + boxW, y + boxH, 0xCC101824);
@@ -74,6 +81,9 @@ public final class PreviewHudOverlay {
             graphics.text(font, line1, x + 10, y + 5, state.isLocked() ? 0xFFFFDF73 : 0xFF7CE8FF, true);
             graphics.text(font, line2, x + 10, y + 16, 0xFFE2E8F0, true);
             graphics.text(font, line3, x + 10, y + 27, 0xFF94A3B8, true);
+            int overlapX = x + boxW - 10 - font.width(overlap);
+            graphics.text(font, truncate(font, layer, overlapX - x - 20), x + 10, y + 38, 0xFFE2E8F0, true);
+            graphics.text(font, overlap, overlapX, y + 38, state.overlapCount() > 0 ? 0xFFFF7A7A : 0xFFE2E8F0, true);
         }
 
         // Capture selection badge in top-right when Pos 1 or Pos 2 is set
@@ -104,7 +114,7 @@ public final class PreviewHudOverlay {
             int textW = font.width(feedback.message());
             int boxW = textW + 20;
             int x = (screenWidth - boxW) / 2;
-            int y = state.isPreviewActive() ? screenHeight - 122 : screenHeight - 68;
+            int y = state.isPreviewActive() ? screenHeight - 133 : screenHeight - 68;
             int bg = feedback.success() ? 0xDD0F2A1E : 0xDD2E1216;
             int border = feedback.success() ? 0xFF34D399 : 0xFFF87171;
             int textColor = feedback.success() ? 0xFFA7F3D0 : 0xFFFECACA;
