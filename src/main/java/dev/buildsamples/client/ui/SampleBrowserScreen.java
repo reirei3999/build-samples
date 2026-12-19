@@ -149,7 +149,6 @@ public final class SampleBrowserScreen extends Screen {
 
         int toolbarHeight = 18;
         int browseButtonW = (leftW - 4) / 2;
-        int inspectorButtonW = (insW - 4) / 2;
         addRenderableWidget(Button.builder(Component.translatable(favoritesOnly
                 ? "screen.build_samples.favorites.on" : "screen.build_samples.favorites.off"), btn -> {
             favoritesOnly = !favoritesOnly;
@@ -161,22 +160,8 @@ public final class SampleBrowserScreen extends Screen {
             minecraft.gui.setScreen(new SampleLibraryScreen(this, null));
         }).bounds(margin + browseButtonW + 4, startY, leftW - browseButtonW - 4, toolbarHeight).build());
 
-        int toolbarX = margin + leftW + panelGap;
-        boolean pinned = inspectedSample != null && store.isFavorite(inspectedSample.id());
-        addRenderableWidget(Button.builder(Component.translatable(pinned
-                ? "screen.build_samples.favorites.unpin" : "screen.build_samples.favorites.pin"), btn -> {
-            store.toggleFavorite(inspectedSample.id());
-            rebuildWidgets();
-        }).bounds(toolbarX, startY, inspectorButtonW, toolbarHeight).build()).active = inspectedSample != null;
-        manageButton = addRenderableWidget(Button.builder(
-                Component.translatable("screen.build_samples.library.manage"), btn ->
-                        minecraft.gui.setScreen(new SampleLibraryScreen(this, inspectedSample.id())))
-                .bounds(toolbarX + inspectorButtonW + 4, startY, insW - inspectorButtonW - 4, toolbarHeight).build());
-        updateManageButton();
-
         // Category selector (12 categories + All): 2-row pills on wide screens, cycle bar on compact screens
-        int panelY = startY + toolbarHeight + 4;
-        int curLeftY = panelY;
+        int curLeftY = startY + toolbarHeight + 4;
         if (leftW >= 260) {
             int cols = 7;
             int tabGap = 2;
@@ -235,13 +220,20 @@ public final class SampleBrowserScreen extends Screen {
         gridX = margin;
         gridY = curLeftY;
         gridW = leftW;
-        gridH = Math.max(64, height - gridY - margin);
+        var panels = BrowsePanelLayout.fit(height, margin, startY, gridY, toolbarHeight, compact);
+        gridH = panels.gridHeight();
         gridCols = leftW >= 350 ? 3 : (leftW >= 210 ? 2 : 1);
 
         // Right inspector panel (strictly budgeted vertically so zero overlap at 341x256 and above)
         insX = margin + leftW + panelGap;
-        insY = panelY;
+        insY = panels.inspectorY();
         insH = Math.max(120, height - insY - margin);
+
+        if (compact) {
+            addSelectionToolbar(gridX, panels.selectionToolbarY(), gridW, toolbarHeight);
+        } else {
+            addSelectionToolbar(insX, panels.selectionToolbarY(), insW, toolbarHeight);
+        }
 
         int pad = 5;
         int btnW = insW - pad * 2;
@@ -439,6 +431,32 @@ public final class SampleBrowserScreen extends Screen {
                     btn -> startPreviewAndClose())
                     .bounds(insX + pad, actionY, btnW, actionH).build()).active = selected != null;
         }
+    }
+
+    record BrowsePanelLayout(int gridHeight, int inspectorY, int selectionToolbarY) {
+        static BrowsePanelLayout fit(int height, int margin, int startY, int gridY, int toolbarHeight,
+                                     boolean compact) {
+            int toolbarSpace = toolbarHeight + 4;
+            int gridHeight = Math.max(64, height - gridY - margin - (compact ? toolbarSpace : 0));
+            return compact ? new BrowsePanelLayout(gridHeight, startY, gridY + gridHeight + 4)
+                    : new BrowsePanelLayout(gridHeight, startY + toolbarSpace, startY);
+        }
+    }
+
+    private void addSelectionToolbar(int x, int y, int toolbarW, int toolbarH) {
+        var store = ClientSampleStore.get();
+        int buttonW = (toolbarW - 4) / 2;
+        boolean pinned = inspectedSample != null && store.isFavorite(inspectedSample.id());
+        addRenderableWidget(Button.builder(Component.translatable(pinned
+                ? "screen.build_samples.favorites.unpin" : "screen.build_samples.favorites.pin"), btn -> {
+            store.toggleFavorite(inspectedSample.id());
+            rebuildWidgets();
+        }).bounds(x, y, buttonW, toolbarH).build()).active = inspectedSample != null;
+        manageButton = addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.library.manage"), btn ->
+                        minecraft.gui.setScreen(new SampleLibraryScreen(this, inspectedSample.id())))
+                .bounds(x + buttonW + 4, y, toolbarW - buttonW - 4, toolbarH).build());
+        updateManageButton();
     }
 
     private void initCaptureTab(int margin, int startY) {
