@@ -141,7 +141,7 @@ class HouseComposerTest {
         var base = new BuildingSample(id("house"), Category.OTHER, List.of(
                 new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
         var frame = List.of(
-                new Cell(new BlockPos(0, 0, 1), Blocks.IRON_BARS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(0, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"),
                 new Cell(new BlockPos(1, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"),
                 new Cell(new BlockPos(2, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"));
         for (var glass : List.of(Blocks.GLASS, Blocks.GLASS_PANE, Blocks.STAINED_GLASS.blue(),
@@ -164,14 +164,46 @@ class HouseComposerTest {
                 new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
         var donor = new BuildingSample(id("deep_window"), Category.WINDOW, List.of(
                 new Cell(new BlockPos(0, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
-                new Cell(new BlockPos(1, 0, 0), Blocks.IRON_BARS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(1, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "window"),
                 new Cell(new BlockPos(2, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
-                new Cell(new BlockPos(1, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window")));
+                new Cell(new BlockPos(1, 0, 1), Blocks.STONE_BRICKS.defaultBlockState(), "window")));
+        var samples = Map.of(base.id(), base, donor.id(), donor);
+        var composed = HouseComposer.compose(
+                new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+        assertEquals(List.of(new Cell(opening, Blocks.OAK_PLANKS.defaultBlockState(), "window", "window_north")),
+                composed.cells());
+    }
+
+    @Test
+    void barredWindowDonorPrefersBarsToADenserFrameLayer() {
+        var opening = new BlockPos(4, 2, 0);
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
+        var donor = new BuildingSample(id("barred_window"), Category.WINDOW, List.of(
+                new Cell(new BlockPos(0, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(2, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 1), Blocks.IRON_BARS.defaultBlockState(), "window")));
         var samples = Map.of(base.id(), base, donor.id(), donor);
         var composed = HouseComposer.compose(
                 new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
         assertEquals(List.of(new Cell(opening, Blocks.IRON_BARS.defaultBlockState(), "window", "window_north")),
                 composed.cells());
+    }
+
+    @Test
+    void mixedWindowDonorFitsBothGlassAndBarsIntoTheOpening() {
+        var glass = new Cell(new BlockPos(4, 2, 0), Blocks.GLASS.defaultBlockState(), "window", "window_north");
+        var bars = new Cell(new BlockPos(5, 2, 0), Blocks.IRON_BARS.defaultBlockState(), "window", "window_north");
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(glass,
+                new Cell(bars.offset(), glass.state(), glass.role(), glass.part())));
+        var donor = new BuildingSample(id("mixed_window"), Category.WINDOW, List.of(
+                new Cell(BlockPos.ZERO, glass.state(), glass.role()),
+                new Cell(new BlockPos(1, 0, 0), bars.state(), bars.role())));
+        var samples = Map.of(base.id(), base, donor.id(), donor);
+        var composed = HouseComposer.compose(
+                new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+        assertEquals(List.of(glass, bars), composed.cells());
     }
 
     @Test

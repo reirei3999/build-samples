@@ -13,10 +13,10 @@ import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.StainedGlassBlock;
-import net.minecraft.world.level.block.StainedGlassPaneBlock;
 
 public final class HouseComposer {
     public static final int MAX_SELECTIONS = 24;
@@ -284,7 +284,7 @@ public final class HouseComposer {
     private static boolean isGlazing(Cell cell) {
         var block = cell.state().getBlock();
         return block == Blocks.GLASS || block == Blocks.GLASS_PANE || block == Blocks.TINTED_GLASS
-                || block instanceof StainedGlassBlock || block instanceof StainedGlassPaneBlock;
+                || block instanceof StainedGlassBlock || block instanceof IronBarsBlock;
     }
 
     private static List<List<Cell>> windowOpenings(List<Cell> target) {
