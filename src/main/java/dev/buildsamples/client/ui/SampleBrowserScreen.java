@@ -371,7 +371,8 @@ public final class SampleBrowserScreen extends Screen {
         customRulesBox = new EditBox(font, insX + pad, rulesY, btnW, btnH,
                 Component.translatable("screen.build_samples.custom_rules"));
         customRulesBox.setMaxLength(256);
-        customRulesBox.setHint(Component.translatable("screen.build_samples.custom_rules_hint"));
+        String hintText = Component.translatable("screen.build_samples.custom_rules_hint").getString();
+        customRulesBox.setHint(Component.literal(truncate(hintText, Math.max(20, btnW - 10))));
         customRulesBox.setValue(materials.customRules());
         customRulesBox.setResponder(value -> {
             materials.setCustomRules(value);

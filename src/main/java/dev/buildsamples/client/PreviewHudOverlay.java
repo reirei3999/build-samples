@@ -35,18 +35,32 @@ public final class PreviewHudOverlay {
             var dims = ClientSampleStore.dimensionsOf(sample);
             String lockTag = state.isLocked() ? " [LOCKED]" : "";
             String line1 = sample.id().getPath()
-                    + "  (" + sample.category().getSerializedName()
+                    + " (" + sample.category().getSerializedName()
                     + " | " + dims.label()
-                    + " | " + sample.cells().size() + " blocks)" + lockTag;
-            String line2 = "Rot: " + GhostPreviewState.rotationLabel(state.rotation())
-                    + "  |  Mirror: " + GhostPreviewState.mirrorLabel(state.mirror())
-                    + "  |  Snap: " + state.gridSnap() + "x"
-                    + "  |  Y: " + (state.yOffset() >= 0 ? "+" + state.yOffset() : state.yOffset())
-                    + "  |  Dist: " + Math.round(state.distance())
-                    + "  |  Undo/Redo: " + store.undoCount() + "/" + store.redoCount();
+                    + " | " + sample.cells().size() + " blk)" + lockTag;
+            String yStr = (state.yOffset() >= 0 ? "+" : "") + state.yOffset();
+            String line2 = "Rot:" + GhostPreviewState.rotationLabel(state.rotation())
+                    + " | Mir:" + GhostPreviewState.mirrorLabel(state.mirror())
+                    + " | Snap:" + state.gridSnap() + "x"
+                    + " | Y:" + yStr
+                    + " | Dist:" + Math.round(state.distance())
+                    + " | U/R:" + store.undoCount() + "/" + store.redoCount();
+            int maxInnerW = Math.max(80, screenWidth - 36);
+            if (font.width(line2) > maxInnerW) {
+                line2 = GhostPreviewState.rotationLabel(state.rotation())
+                        + " M:" + GhostPreviewState.mirrorLabel(state.mirror())
+                        + " G:" + state.gridSnap() + "x"
+                        + " Y:" + yStr
+                        + " D:" + Math.round(state.distance())
+                        + " U/R:" + store.undoCount() + "/" + store.redoCount();
+            }
             String line3 = state.materials().hasAnyOverrides()
-                    ? "Materials: " + state.materials().summaryText()
+                    ? "Mat: " + state.materials().summaryText()
                     : Component.translatable("hud.build_samples.controls").getString();
+
+            line1 = truncate(font, line1, maxInnerW);
+            line2 = truncate(font, line2, maxInnerW);
+            line3 = truncate(font, line3, maxInnerW);
 
             int maxTextW = Math.max(font.width(line1), Math.max(font.width(line2), font.width(line3)));
             int boxW = Math.min(screenWidth - 16, maxTextW + 20);
@@ -98,5 +112,14 @@ public final class PreviewHudOverlay {
             graphics.outline(x, y, boxW, 18, border);
             graphics.centeredText(font, feedback.message(), x + boxW / 2, y + 5, textColor);
         });
+    }
+
+    private static String truncate(Font font, String text, int maxWidth) {
+        if (font.width(text) <= maxWidth) {
+            return text;
+        }
+        String ellipsis = "...";
+        int limit = Math.max(0, maxWidth - font.width(ellipsis));
+        return font.plainSubstrByWidth(text, limit) + ellipsis;
     }
 }
