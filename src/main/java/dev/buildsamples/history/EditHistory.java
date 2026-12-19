@@ -74,11 +74,13 @@ public final class EditHistory extends SavedData {
     }
 
     public Result undo(MinecraftServer server, UUID actor) {
-        return undo(actor, (dimension, sampleId, states) -> applyOnServer(server, dimension, sampleId, actor, states));
+        return undo(actor, (dimension, sampleId, expected, states) ->
+                applyOnServer(server, dimension, sampleId, actor, expected, states));
     }
 
     public Result redo(MinecraftServer server, UUID actor) {
-        return redo(actor, (dimension, sampleId, states) -> applyOnServer(server, dimension, sampleId, actor, states));
+        return redo(actor, (dimension, sampleId, expected, states) ->
+                applyOnServer(server, dimension, sampleId, actor, expected, states));
     }
 
     Result undo(UUID actor, StateApplier applier) {
@@ -91,11 +93,7 @@ public final class EditHistory extends SavedData {
                 throw new IllegalArgumentException("Nothing to undo");
             }
             Entry entry = history.undoStack.peek();
-            var states = new LinkedHashMap<BlockPos, BlockState>(entry.changes().size());
-            for (Change change : entry.changes()) {
-                states.put(change.pos(), change.before());
-            }
-            int changed = applier.apply(entry.dimension(), entry.sampleId(), states);
+            int changed = applyEntry(entry, applier, false);
             history.undoStack.pop();
             history.redoStack.push(entry);
             while (history.redoStack.size() > maxDepth) {
@@ -116,11 +114,7 @@ public final class EditHistory extends SavedData {
                 throw new IllegalArgumentException("Nothing to redo");
             }
             Entry entry = history.redoStack.peek();
-            var states = new LinkedHashMap<BlockPos, BlockState>(entry.changes().size());
-            for (Change change : entry.changes()) {
-                states.put(change.pos(), change.after());
-            }
-            int changed = applier.apply(entry.dimension(), entry.sampleId(), states);
+            int changed = applyEntry(entry, applier, true);
             history.redoStack.pop();
             history.undoStack.push(entry);
             while (history.undoStack.size() > maxDepth) {
@@ -129,6 +123,16 @@ public final class EditHistory extends SavedData {
             setDirty();
             return new Result(entry.label(), changed, history.undoStack.size(), history.redoStack.size());
         }
+    }
+
+    private static int applyEntry(Entry entry, StateApplier applier, boolean redo) {
+        var expected = new LinkedHashMap<BlockPos, BlockState>(entry.changes().size());
+        var states = new LinkedHashMap<BlockPos, BlockState>(entry.changes().size());
+        for (Change change : entry.changes()) {
+            expected.put(change.pos(), redo ? change.before() : change.after());
+            states.put(change.pos(), redo ? change.after() : change.before());
+        }
+        return applier.apply(entry.dimension(), entry.sampleId(), expected, states);
     }
 
     public int undoCount(UUID actor) {
@@ -166,19 +170,20 @@ public final class EditHistory extends SavedData {
 
     private static int applyOnServer(MinecraftServer server, ResourceKey<Level> dimension,
                                      Optional<Identifier> sampleId, UUID actor,
-                                     Map<BlockPos, BlockState> states) {
+                                     Map<BlockPos, BlockState> expected, Map<BlockPos, BlockState> states) {
         BuildSamples.config().checkDimension(dimension.identifier());
         ServerLevel level = server.getLevel(dimension);
         if (level == null) {
             throw new IllegalArgumentException("Target dimension is not loaded: " + dimension.identifier());
         }
-        Edit applied = BuildEdits.applyStates(level, sampleId, Optional.of(actor), states);
+        Edit applied = BuildEdits.applyStates(level, sampleId, Optional.of(actor), expected, states);
         return applied.changes().size();
     }
 
     @FunctionalInterface
     interface StateApplier {
-        int apply(ResourceKey<Level> dimension, Optional<Identifier> sampleId, Map<BlockPos, BlockState> states);
+        int apply(ResourceKey<Level> dimension, Optional<Identifier> sampleId,
+                  Map<BlockPos, BlockState> expected, Map<BlockPos, BlockState> states);
     }
 
     public record Result(String label, int changedBlocks, int undoRemaining, int redoRemaining) {}

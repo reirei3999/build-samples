@@ -89,6 +89,11 @@ public final class BuildEdits {
 
     public static Edit applyStates(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
                                    Map<BlockPos, BlockState> states) {
+        return applyStates(level, sampleId, actor, Map.of(), states);
+    }
+
+    public static Edit applyStates(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
+                                   Map<BlockPos, BlockState> expected, Map<BlockPos, BlockState> states) {
         if (states.size() > BuildingSample.MAX_CELLS) {
             throw new IllegalArgumentException("Edit exceeds " + BuildingSample.MAX_CELLS + " blocks");
         }
@@ -101,7 +106,17 @@ public final class BuildEdits {
             }
             targets.add(new Target(pos, entry.getValue()));
         }
+        checkExpectedStates(expected, level::getBlockState);
         return apply(level, sampleId, actor, targets);
+    }
+
+    public static void checkExpectedStates(Map<BlockPos, BlockState> expected, Function<BlockPos, BlockState> stateAt) {
+        for (var entry : expected.entrySet()) {
+            if (stateAt.apply(entry.getKey()) != entry.getValue()) {
+                throw new IllegalArgumentException(
+                        "Cannot undo or redo: block changed at " + entry.getKey().toShortString());
+            }
+        }
     }
 
     static Map<BlockPos, BlockState> planSwap(Iterable<BlockPos> selection, Function<BlockPos, BlockState> stateAt,
