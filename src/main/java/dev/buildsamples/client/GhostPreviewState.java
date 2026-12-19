@@ -341,6 +341,14 @@ public final class GhostPreviewState {
         return materials;
     }
 
+    public void advanceVariationAfterPlacement() {
+        if (materials.weatheringMode().isEnabled()
+                && materials.variationSeedMode() == dev.buildsamples.swap.VariationSeedMode.PER_PLACEMENT) {
+            materials.advanceVariationSeed();
+            invalidateCache();
+        }
+    }
+
     public SampleTransform transform() {
         return new SampleTransform(rotation, mirror);
     }
@@ -469,7 +477,7 @@ public final class GhostPreviewState {
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (var cell : selectedSample.cells()) {
             BlockPos worldPos = origin.offset(transform.offset(cell.offset()));
-            BlockState state = transform.state(Replacement.apply(rules, cell));
+            BlockState state = transform.state(Replacement.apply(rules, cell, worldPos, 0L));
             blocks.add(new PreviewBlock(worldPos, state));
             minX = Math.min(minX, worldPos.getX());
             minY = Math.min(minY, worldPos.getY());

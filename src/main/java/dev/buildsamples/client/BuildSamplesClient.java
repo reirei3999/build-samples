@@ -45,6 +45,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
     private static KeyMapping keyLayerMode;
     private static KeyMapping keyLayerUp;
     private static KeyMapping keyLayerDown;
+    private static KeyMapping keyRerollVariation;
     private static KeyMapping keyCapturePos;
     private static KeyMapping keyCaptureExpand;
     private static KeyMapping keyCaptureShrink;
@@ -88,6 +89,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
         keyLayerMode = registerPreviewKey("layer_mode", InputConstants.KEY_H);
         keyLayerUp = registerPreviewKey("layer_up", InputConstants.KEY_PAGEUP);
         keyLayerDown = registerPreviewKey("layer_down", InputConstants.KEY_PAGEDOWN);
+        keyRerollVariation = registerPreviewKey("reroll_variation", InputConstants.KEY_U);
         keyCapturePos = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.build_samples.capture_pos", InputConstants.Type.KEYBOARD, InputConstants.KEY_C, CONTROLS_CATEGORY));
         keyCaptureExpand = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -243,6 +245,17 @@ public final class BuildSamplesClient implements ClientModInitializer {
         while (keyLayerDown.consumeClick()) {
             state.adjustLayer(-1);
         }
+        while (keyRerollVariation.consumeClick()) {
+            var mat = state.materials();
+            if (!mat.weatheringMode().isEnabled()) {
+                mat.setWeatheringMode(dev.buildsamples.swap.WeatheringMode.SUBTLE);
+            } else {
+                mat.advanceVariationSeed();
+            }
+            state.invalidateCache();
+            ClientSampleStore.get().showClientNotice(true,
+                    "Variation: " + mat.weatheringMode().serializedName() + " (#" + mat.variationSeed() + ")");
+        }
 
         while (keyPlace.consumeClick()) {
             triggerPlacement(mc);
@@ -268,6 +281,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
             var payload = state.renderedPlacement(mc.level);
             if (payload != null) {
                 ClientNetworkHandler.sendBatchPlacement(payload);
+                state.advanceVariationAfterPlacement();
             } else {
                 String error = state.batchError();
                 ClientSampleStore.get().showClientNotice(false, error == null
@@ -286,6 +300,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
         var sample = state.selectedSample();
         var ruleTokens = state.materials().buildRuleTokens(sample);
         ClientNetworkHandler.sendPlace(sample, state.composition(), origin, state.rotation(), state.mirror(), ruleTokens);
+        state.advanceVariationAfterPlacement();
     }
 
     private static void drainPreviewKeys() {
@@ -302,6 +317,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
         while (keyLayerMode.consumeClick()) {}
         while (keyLayerUp.consumeClick()) {}
         while (keyLayerDown.consumeClick()) {}
+        while (keyRerollVariation.consumeClick()) {}
         while (keyPlace.consumeClick()) {}
         while (keyCancel.consumeClick()) {}
     }

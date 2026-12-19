@@ -4,6 +4,7 @@ import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.client.ui.SampleBrowserScreen;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ApplyPalettePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
@@ -17,6 +18,7 @@ import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.HouseComposer.Draft;
+import dev.buildsamples.swap.MaterialPaletteStore;
 import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -72,6 +74,25 @@ public final class ClientNetworkHandler {
 
         ClientPlayNetworking.registerGlobalReceiver(SchematicFilesPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientSampleStore.get().setSchematicFiles(payload)));
+
+        ClientPlayNetworking.registerGlobalReceiver(ApplyPalettePayload.TYPE, (payload, context) ->
+                context.client().execute(() -> {
+                    var state = GhostPreviewState.get();
+                    if (payload.paletteJson().isBlank()) {
+                        state.materials().reset();
+                        state.invalidateCache();
+                        ClientSampleStore.get().showClientNotice(true, "Material palette cleared");
+                        return;
+                    }
+                    try {
+                        var palette = MaterialPaletteStore.fromJson(payload.paletteJson(), "palette");
+                        state.materials().applyPalette(palette);
+                        state.invalidateCache();
+                        ClientSampleStore.get().showClientNotice(true, "Applied palette: " + palette.displayName());
+                    } catch (RuntimeException e) {
+                        ClientSampleStore.get().showClientNotice(false, "Invalid palette received from server");
+                    }
+                }));
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
                 client.execute(() -> {

@@ -8,6 +8,9 @@ import dev.buildsamples.client.ClientNetworkHandler;
 import dev.buildsamples.client.ClientSampleStore;
 import dev.buildsamples.client.GhostPreviewState;
 import dev.buildsamples.client.ui.BlockPickerOptions.Scope;
+import dev.buildsamples.swap.MaterialPresets;
+import dev.buildsamples.swap.VariationSeedMode;
+import dev.buildsamples.swap.WeatheringMode;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -236,17 +239,27 @@ public final class SampleBrowserScreen extends Screen {
         int leftW = Math.max(110, totalW - insW - panelGap);
 
         int toolbarHeight = 18;
-        int browseButtonW = (leftW - 4) / 2;
+        int tbGap = 3;
+        int favW = (leftW - tbGap * 2) / 3;
+        int palW = (leftW - tbGap * 2) / 3;
+        int impW = leftW - favW - palW - tbGap * 2;
         addRenderableWidget(Button.builder(Component.translatable(favoritesOnly
                 ? "screen.build_samples.favorites.on" : "screen.build_samples.favorites.off"), btn -> {
             favoritesOnly = !favoritesOnly;
             scrollOffset = 0;
             rebuildWidgets();
-        }).bounds(margin, startY, browseButtonW, toolbarHeight).build());
+        }).bounds(margin, startY, favW, toolbarHeight).build());
+        String activePal = state.materials().activePaletteId();
+        Component palLabel = activePal == null
+                ? Component.translatable("screen.build_samples.palettes.button")
+                : Component.literal("★ " + activePal);
+        addRenderableWidget(Button.builder(palLabel, btn ->
+                minecraft.gui.setScreen(new MaterialPaletteScreen(this)))
+                .bounds(margin + favW + tbGap, startY, palW, toolbarHeight).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.library.import"), btn -> {
             ClientNetworkHandler.requestSchematicFiles();
             minecraft.gui.setScreen(new SampleLibraryScreen(this, null));
-        }).bounds(margin + browseButtonW + 4, startY, leftW - browseButtonW - 4, toolbarHeight).build());
+        }).bounds(margin + favW + palW + tbGap * 2, startY, impW, toolbarHeight).build());
 
         // Category selector: 2-row pills on wide screens, cycle bar on compact screens
         int curLeftY = startY + toolbarHeight + 4;
@@ -413,6 +426,36 @@ public final class SampleBrowserScreen extends Screen {
             addMaterialSlot(stoneLabel, Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
                     insX + pad + (stacked ? 0 : halfW + 3), curY + (stacked ? rowStep : 0), bulkW, btnH);
             curY += bulkRows * rowStep;
+        }
+
+        // Weathering / Per-placement variation row
+        if (curY + btnH <= maxMidY) {
+            String weatherVal = weatheringLabel(materials.weatheringMode());
+            addRenderableWidget(Button.builder(
+                    Component.literal(Component.translatable("screen.build_samples.weathering").getString()
+                            + ":" + weatherVal),
+                    btn -> {
+                        materials.cycleWeatheringMode();
+                        state.invalidateCache();
+                        rebuildWidgets();
+                    }).bounds(insX + pad, curY, halfW, btnH).build());
+
+            String seedLabel = materials.variationSeedMode() == VariationSeedMode.WORLD_COORDS
+                    ? Component.translatable("seed_mode.build_samples.world_short").getString()
+                    : "#" + materials.variationSeed();
+            addRenderableWidget(Button.builder(
+                    Component.literal(Component.translatable("screen.build_samples.variation_seed").getString()
+                            + ":" + seedLabel),
+                    btn -> {
+                        if (materials.variationSeedMode() == VariationSeedMode.WORLD_COORDS) {
+                            materials.setVariationSeedMode(VariationSeedMode.PER_PLACEMENT);
+                        } else {
+                            materials.advanceVariationSeed();
+                        }
+                        state.invalidateCache();
+                        rebuildWidgets();
+                    }).bounds(insX + pad + halfW + 3, curY, halfW, btnH).build());
+            curY += rowStep;
         }
 
         int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
@@ -923,6 +966,32 @@ public final class SampleBrowserScreen extends Screen {
                 : Component.translatable("category.build_samples." + cat.getSerializedName());
     }
 
+    static String themeLabel(String themeName) {
+        String key = "theme.build_samples." + themeName;
+        String translated = Component.translatable(key).getString();
+        return translated.equals(key) ? prettyName(themeName.replaceFirst("^theme_", "")) : translated;
+    }
+
+    static String weatheringLabel(WeatheringMode mode) {
+        String key = "weathering.build_samples." + mode.serializedName();
+        String translated = Component.translatable(key).getString();
+        return translated.equals(key) ? prettyName(mode.serializedName()) : translated;
+    }
+
+    static String cycleOption(List<String> options, String current) {
+        if (options.isEmpty()) {
+            return null;
+        }
+        if (current == null) {
+            return options.getFirst();
+        }
+        int idx = options.indexOf(current);
+        if (idx < 0 || idx + 1 >= options.size()) {
+            return null;
+        }
+        return options.get(idx + 1);
+    }
+
     private void addMaterialSlot(Component slot, Scope scope, String current, Consumer<String> change,
                                  int x, int y, int width, int height) {
         var entry = BlockPickerOptions.selected(scope, current);
@@ -967,7 +1036,7 @@ public final class SampleBrowserScreen extends Screen {
         }
     }
 
-    private static String prettyName(String raw) {
+    static String prettyName(String raw) {
         String[] parts = raw.replace(':', ' ').split("_");
         var sb = new StringBuilder();
         for (String part : parts) {

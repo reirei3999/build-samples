@@ -4,6 +4,7 @@ import dev.buildsamples.api.BuildingSample.Cell;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import net.minecraft.core.BlockPos;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -12,10 +13,21 @@ import net.minecraft.world.level.block.state.BlockState;
 public interface Replacement {
     Optional<BlockState> replace(BlockState state, String role);
 
+    default Optional<BlockState> replace(BlockState state, String role, BlockPos worldPos, long seed) {
+        return replace(state, role);
+    }
+
     default Optional<BlockState> replace(Cell cell) {
         return replace(cell.state(), cell.role());
     }
 
+    default Optional<BlockState> replace(Cell cell, BlockPos worldPos, long seed) {
+        return replace(cell);
+    }
+
+    default boolean isPostPass() {
+        return false;
+    }
     static Replacement block(Block from, Block to) {
         return (state, role) -> state.getBlock() == from
                 ? Optional.of(to.withPropertiesOf(state)) : Optional.empty();
@@ -31,7 +43,22 @@ public interface Replacement {
     }
 
     static Replacement forRole(String name, Replacement replacement) {
-        return (state, role) -> name.equals(role) ? replacement.replace(state, role) : Optional.empty();
+        return new Replacement() {
+            @Override
+            public Optional<BlockState> replace(BlockState state, String role) {
+                return name.equals(role) ? replacement.replace(state, role) : Optional.empty();
+            }
+
+            @Override
+            public Optional<BlockState> replace(BlockState state, String role, BlockPos worldPos, long seed) {
+                return name.equals(role) ? replacement.replace(state, role, worldPos, seed) : Optional.empty();
+            }
+
+            @Override
+            public boolean isPostPass() {
+                return replacement.isPostPass();
+            }
+        };
     }
 
     static Replacement palette(Map<Block, Block> blocks) {
@@ -41,22 +68,60 @@ public interface Replacement {
     }
 
     static BlockState apply(List<Replacement> rules, BlockState state, String role) {
+        return apply(rules, state, role, BlockPos.ZERO, 0L);
+    }
+
+    static BlockState apply(List<Replacement> rules, BlockState state, String role, BlockPos worldPos, long seed) {
+        BlockState current = state;
         for (Replacement rule : rules) {
-            var replacement = rule.replace(state, role);
+            if (rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(current, role, worldPos, seed);
             if (replacement.isPresent()) {
-                return replacement.get();
+                current = replacement.get();
+                break;
             }
         }
-        return state;
+        for (Replacement rule : rules) {
+            if (!rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(current, role, worldPos, seed);
+            if (replacement.isPresent()) {
+                current = replacement.get();
+                break;
+            }
+        }
+        return current;
     }
 
     static BlockState apply(List<Replacement> rules, Cell cell) {
+        return apply(rules, cell, BlockPos.ZERO, 0L);
+    }
+
+    static BlockState apply(List<Replacement> rules, Cell cell, BlockPos worldPos, long seed) {
+        BlockState current = cell.state();
         for (Replacement rule : rules) {
-            var replacement = rule.replace(cell);
+            if (rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(cell, worldPos, seed);
             if (replacement.isPresent()) {
-                return replacement.get();
+                current = replacement.get();
+                break;
             }
         }
-        return cell.state();
+        for (Replacement rule : rules) {
+            if (!rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(current, cell.role(), worldPos, seed);
+            if (replacement.isPresent()) {
+                current = replacement.get();
+                break;
+            }
+        }
+        return current;
     }
 }

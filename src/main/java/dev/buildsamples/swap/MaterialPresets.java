@@ -18,7 +18,8 @@ public final class MaterialPresets {
     static final Map<String, Map<String, Block>> WOOD = woods();
     static final Map<String, Map<String, Block>> STONE = stones();
     static final Map<String, Map<String, Block>> GLASS = glasses();
-    private static final List<Map<String, Map<String, Block>>> FAMILIES = List.of(WOOD, STONE, GLASS);
+    static final Map<String, Map<String, Block>> FOLIAGE = foliages();
+    private static final List<Map<String, Map<String, Block>>> FAMILIES = List.of(WOOD, STONE, GLASS, FOLIAGE);
     private static final List<String> SWAP_NAMES = namesFor(FAMILIES);
 
     private MaterialPresets() {}
@@ -35,12 +36,22 @@ public final class MaterialPresets {
         return ThemePresets.names();
     }
 
+    public static List<String> weatheringNames() {
+        return WeatheringPresets.names();
+    }
+
     public static boolean isTheme(String name) {
         return ThemePresets.names().contains(name);
     }
 
+    public static boolean isWeathering(String name) {
+        return WeatheringPresets.isWeathering(name);
+    }
+
     private static final class AllNames {
-        private static final List<String> NAMES = Stream.concat(themeNames().stream(), SWAP_NAMES.stream()).toList();
+        private static final List<String> NAMES = Stream.concat(
+                Stream.concat(themeNames().stream(), weatheringNames().stream()),
+                SWAP_NAMES.stream()).toList();
     }
 
     public static List<String> woodFamilies() {
@@ -51,6 +62,14 @@ public final class MaterialPresets {
         return List.copyOf(STONE.keySet());
     }
 
+    public static List<String> glassFamilies() {
+        return List.copyOf(GLASS.keySet());
+    }
+
+    public static List<String> foliageFamilies() {
+        return List.copyOf(FOLIAGE.keySet());
+    }
+
     public static Optional<Block> familyIcon(String family) {
         var wood = WOOD.get(family);
         if (wood != null) {
@@ -59,13 +78,20 @@ public final class MaterialPresets {
         var stone = STONE.get(family);
         return stone == null ? Optional.empty() : Optional.ofNullable(stone.get("full"));
     }
-
     public static Optional<String> woodFamilyOf(Block block) {
         return familyOf(WOOD, block);
     }
 
     public static Optional<String> stoneFamilyOf(Block block) {
         return familyOf(STONE, block);
+    }
+
+    public static Optional<String> glassFamilyOf(Block block) {
+        return familyOf(GLASS, block);
+    }
+
+    public static Optional<String> foliageFamilyOf(Block block) {
+        return familyOf(FOLIAGE, block);
     }
 
     private static Optional<String> familyOf(Map<String, Map<String, Block>> families, Block block) {
@@ -80,6 +106,9 @@ public final class MaterialPresets {
     public static Optional<Replacement> find(String name) {
         if (isTheme(name)) {
             return ThemePresets.find(name);
+        }
+        if (isWeathering(name)) {
+            return WeatheringPresets.find(name);
         }
         String[] pair = name.split("_to_", -1);
         if (pair.length != 2) {
@@ -190,6 +219,20 @@ public final class MaterialPresets {
             add(parts, "full", name);
             add(parts, "pane", name + "_pane");
             families.put(color.equals("clear") ? "clear_glass" : name, parts);
+        }
+        return families;
+    }
+
+    private static Map<String, Map<String, Block>> foliages() {
+        var families = new LinkedHashMap<String, Map<String, Block>>();
+        for (String name : List.of("oak_leaves", "spruce_leaves", "birch_leaves", "jungle_leaves",
+                "acacia_leaves", "dark_oak_leaves", "mangrove_leaves", "cherry_leaves",
+                "pale_oak_leaves", "azalea_leaves", "flowering_azalea_leaves")) {
+            var parts = new HashMap<String, Block>();
+            add(parts, "leaves", name);
+            if (!parts.isEmpty()) {
+                families.put(name, parts);
+            }
         }
         return families;
     }
