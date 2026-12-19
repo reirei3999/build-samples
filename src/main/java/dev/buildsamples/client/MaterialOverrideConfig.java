@@ -179,6 +179,10 @@ public final class MaterialOverrideConfig {
         if (sample == null) {
             return List.of();
         }
+        return buildGroupRuleTokens(List.of(sample));
+    }
+
+    List<String> buildGroupRuleTokens(List<BuildingSample> samples) {
         var tokens = new ArrayList<String>();
         Set<String> sampleRoles = new LinkedHashSet<>();
         Set<String> allWoodFamilies = new LinkedHashSet<>();
@@ -190,7 +194,8 @@ public final class MaterialOverrideConfig {
         Map<String, Set<String>> roleGlassFamilies = new LinkedHashMap<>();
         Map<String, Set<String>> roleFoliageFamilies = new LinkedHashMap<>();
 
-        for (var cell : sample.cells()) {
+        Iterable<BuildingSample.Cell> cells = () -> samples.stream().flatMap(sample -> sample.cells().stream()).iterator();
+        for (var cell : cells) {
             String role = cell.role();
             boolean hasRole = role != null && !role.isEmpty();
             if (hasRole) {

@@ -6,6 +6,7 @@ import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.client.ClientNetworkHandler;
 import dev.buildsamples.client.ClientSampleStore;
 import dev.buildsamples.client.GhostPreviewState;
+import dev.buildsamples.client.ui.BlockPickerOptions.Scope;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.VariationSeedMode;
 import dev.buildsamples.swap.WeatheringMode;
@@ -15,15 +16,18 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,7 +36,6 @@ public final class SampleBrowserScreen extends Screen {
     private static final int CARD_HEIGHT = 40;
     private static final int CARD_GAP = 5;
     private static final List<Category> ALL_CATEGORIES = buildCategoryOptions();
-    private static final List<String> ROLE_FAMILY_OPTIONS = buildRoleFamilyOptions();
     private static SampleBrowserState rememberedState;
 
     private boolean restoredViewState;
@@ -393,63 +396,33 @@ public final class SampleBrowserScreen extends Screen {
 
         var materials = state.materials();
 
-        // ThemePreset picker (7 SAO/medieval themes from MaterialPresets.themeNames())
+        var themeLabel = Component.translatable("screen.build_samples.theme");
+        var woodLabel = Component.translatable("screen.build_samples.wood");
+        var stoneLabel = Component.translatable("screen.build_samples.stone");
         if (curY + btnH <= maxMidY) {
-            String themeVal = materials.themePreset() == null ? "Default" : themeLabel(materials.themePreset());
-            addRenderableWidget(Button.builder(
-                    Component.literal(Component.translatable("screen.build_samples.theme").getString()
-                            + ": " + themeVal),
-                    btn -> {
-                        materials.setThemePreset(cycleOption(MaterialPresets.themeNames(), materials.themePreset()));
-                        state.invalidateCache();
-                        rebuildWidgets();
-                    }).bounds(insX + pad, curY, btnW, btnH).build());
+            addMaterialSlot(themeLabel, Scope.THEME, materials.themePreset(), materials::setThemePreset,
+                    insX + pad, curY, btnW, btnH);
             curY += rowStep;
         }
 
         // Global Wood & Stone pickers (side-by-side when compact, stacked when tall)
-        String woodVal = materials.woodTarget() == null ? "Def" : prettyName(materials.woodTarget());
-        String stoneVal = materials.stoneTarget() == null ? "Def" : prettyName(materials.stoneTarget());
         if (compact) {
             if (curY + btnH <= maxMidY) {
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.wood").getString() + ":" + woodVal),
-                        btn -> {
-                            materials.setWoodTarget(cycleOption(MaterialPresets.woodFamilies(), materials.woodTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad, curY, halfW, btnH).build());
-
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.stone").getString() + ":" + stoneVal),
-                        btn -> {
-                            materials.setStoneTarget(cycleOption(MaterialPresets.stoneFamilies(), materials.stoneTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad + halfW + 3, curY, halfW, btnH).build());
+                addMaterialSlot(woodLabel, Scope.WOOD, materials.woodTarget(), materials::setWoodTarget,
+                        insX + pad, curY, halfW, btnH);
+                addMaterialSlot(stoneLabel, Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
+                        insX + pad + halfW + 3, curY, halfW, btnH);
                 curY += rowStep;
             }
         } else {
             if (curY + btnH <= maxMidY) {
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.wood").getString()
-                                + ": " + (materials.woodTarget() == null ? "Default" : prettyName(materials.woodTarget()))),
-                        btn -> {
-                            materials.setWoodTarget(cycleOption(MaterialPresets.woodFamilies(), materials.woodTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad, curY, btnW, btnH).build());
+                addMaterialSlot(woodLabel, Scope.WOOD, materials.woodTarget(), materials::setWoodTarget,
+                        insX + pad, curY, btnW, btnH);
                 curY += rowStep;
             }
             if (curY + btnH <= maxMidY) {
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.stone").getString()
-                                + ": " + (materials.stoneTarget() == null ? "Default" : prettyName(materials.stoneTarget()))),
-                        btn -> {
-                            materials.setStoneTarget(cycleOption(MaterialPresets.stoneFamilies(), materials.stoneTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad, curY, btnW, btnH).build());
+                addMaterialSlot(stoneLabel, Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
+                        insX + pad, curY, btnW, btnH);
                 curY += rowStep;
             }
         }
@@ -490,33 +463,31 @@ public final class SampleBrowserScreen extends Screen {
             List<String> roles = ClientSampleStore.rolesOf(selected);
             int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
             if (!roles.isEmpty() && slotsAvailable > 0) {
-                boolean needsPaging = roles.size() > slotsAvailable && slotsAvailable >= 2;
-                int perPage = needsPaging ? slotsAvailable - 1 : Math.min(roles.size(), slotsAvailable);
+                boolean needsPaging = roles.size() > slotsAvailable;
+                boolean inlinePaging = needsPaging && slotsAvailable == 1;
+                int perPage = needsPaging ? Math.max(1, slotsAvailable - 1) : roles.size();
+                int slotWidth = inlinePaging ? btnW - 21 : btnW;
                 int totalPages = Math.max(1, (roles.size() + perPage - 1) / perPage);
                 rolePage = Math.floorMod(rolePage, totalPages);
                 int startIdx = rolePage * perPage;
                 int endIdx = Math.min(roles.size(), startIdx + perPage);
                 for (int i = startIdx; i < endIdx; i++) {
                     String role = roles.get(i);
-                    String current = materials.roleTarget(role);
-                    String roleVal = current == null ? "Default" : prettyName(current);
-                    addRenderableWidget(Button.builder(
-                            Component.literal("@" + role + ": " + roleVal),
-                            btn -> {
-                                materials.setRoleTarget(role, cycleOption(optionsForRole(role), current));
-                                state.invalidateCache();
-                                rebuildWidgets();
-                            }).bounds(insX + pad, curY, btnW, btnH).build());
+                    addMaterialSlot(Component.literal("@" + role), Scope.ROLE, materials.roleTarget(role),
+                            value -> materials.setRoleTarget(role, value), insX + pad, curY, slotWidth, btnH);
                     curY += rowStep;
                 }
                 if (needsPaging) {
                     int pageDisplay = rolePage + 1;
+                    var pageLabel = Component.translatable(BlockPickerOptions.LABEL + "roles", pageDisplay, totalPages);
                     addRenderableWidget(Button.builder(
-                            Component.literal("Roles (" + pageDisplay + "/" + totalPages + ") >"),
+                            inlinePaging ? Component.literal(">") : pageLabel,
                             btn -> {
                                 rolePage = (rolePage + 1) % totalPages;
                                 rebuildWidgets();
-                            }).bounds(insX + pad, curY, btnW, btnH).build());
+                            }).tooltip(Tooltip.create(pageLabel)).bounds(
+                                    inlinePaging ? insX + pad + slotWidth + 3 : insX + pad,
+                                    inlinePaging ? curY - rowStep : curY, inlinePaging ? 18 : btnW, btnH).build());
                     curY += rowStep;
                 }
             }
@@ -576,7 +547,7 @@ public final class SampleBrowserScreen extends Screen {
 
     private void addSelectionToolbar(int x, int y, int toolbarW, int toolbarH) {
         var store = ClientSampleStore.get();
-        int buttonW = (toolbarW - 4) / 2;
+        int buttonW = (toolbarW - 8) / 3;
         boolean pinned = inspectedSample != null && store.isFavorite(inspectedSample.id());
         addRenderableWidget(Button.builder(Component.translatable(pinned
                 ? "screen.build_samples.favorites.unpin" : "screen.build_samples.favorites.pin"), btn -> {
@@ -586,7 +557,11 @@ public final class SampleBrowserScreen extends Screen {
         manageButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.library.manage"), btn ->
                         minecraft.gui.setScreen(new SampleLibraryScreen(this, inspectedSample.id())))
-                .bounds(x + buttonW + 4, y, toolbarW - buttonW - 4, toolbarH).build());
+                .bounds(x + buttonW + 4, y, buttonW, toolbarH).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.batch.open"), btn ->
+                minecraft.gui.setScreen(new BatchPlacementScreen(this, selectedCategory, searchQuery)))
+                .bounds(x + 2 * (buttonW + 4), y, toolbarW - 2 * (buttonW + 4), toolbarH).build())
+                .active = inspectedSample != null;
         updateManageButton();
     }
 
@@ -669,7 +644,7 @@ public final class SampleBrowserScreen extends Screen {
         var state = GhostPreviewState.get();
         if (state.selectedSample() != null) {
             pendingSampleId = null;
-            state.setPreviewActive(true);
+            state.startSingle();
             onClose();
         }
     }
@@ -948,6 +923,50 @@ public final class SampleBrowserScreen extends Screen {
         return options.get(idx + 1);
     }
 
+    private void addMaterialSlot(Component slot, Scope scope, String current, Consumer<String> change,
+                                 int x, int y, int width, int height) {
+        var entry = BlockPickerOptions.selected(scope, current);
+        Component value = entry != null ? entry.label() : current == null
+                ? Component.translatable(BlockPickerOptions.LABEL + "default") : Component.literal(prettyName(current));
+        Component message = slot.copy().append(": ").append(value);
+        ItemStack icon = entry == null ? ItemStack.EMPTY : new ItemStack(entry.item());
+        var button = new MaterialSlotButton(x, y, width, height, message, slot, icon,
+                ignored -> minecraft.gui.setScreen(new BlockIconPickerScreen(this, slot, scope, current, chosen -> {
+                    change.accept(chosen);
+                    GhostPreviewState.get().invalidateCache();
+                })));
+        button.setTooltip(Tooltip.create(message));
+        addRenderableWidget(button);
+    }
+
+    private final class MaterialSlotButton extends Button {
+        private final Component slot;
+        private final ItemStack icon;
+
+        MaterialSlotButton(int x, int y, int width, int height, Component message, Component slot,
+                           ItemStack icon, OnPress onPress) {
+            super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
+            this.slot = slot;
+            this.icon = icon;
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+            extractDefaultSprite(graphics);
+            int iconSpace = icon.isEmpty() ? 0 : 20;
+            int labelWidth = getWidth() - iconSpace - 6;
+            String label = getMessage().getString();
+            if (iconSpace > 0) {
+                graphics.item(icon, getX() + 3, getY() + (getHeight() - 16) / 2);
+                if (font.width(label) > labelWidth) {
+                    label = slot.getString();
+                }
+            }
+            graphics.centeredText(font, truncate(label, labelWidth),
+                    getX() + (getWidth() + iconSpace) / 2, getY() + (getHeight() - 8) / 2, 0xFFFFFFFF);
+        }
+    }
+
     static String prettyName(String raw) {
         String[] parts = raw.replace(':', ' ').split("_");
         var sb = new StringBuilder();
@@ -963,25 +982,10 @@ public final class SampleBrowserScreen extends Screen {
         return sb.toString();
     }
 
-    private static List<String> optionsForRole(String role) {
-        return switch (role) {
-            case "glass", "window" -> MaterialPresets.glassFamilies();
-            case "foliage", "leaves", "plant" -> MaterialPresets.foliageFamilies();
-            default -> ROLE_FAMILY_OPTIONS;
-        };
-    }
-
     private static List<Category> buildCategoryOptions() {
         var list = new ArrayList<Category>(Category.values().length + 1);
         list.add(null);
         list.addAll(List.of(Category.values()));
         return Collections.unmodifiableList(list);
-    }
-
-    private static List<String> buildRoleFamilyOptions() {
-        var list = new ArrayList<String>();
-        list.addAll(MaterialPresets.woodFamilies());
-        list.addAll(MaterialPresets.stoneFamilies());
-        return List.copyOf(list);
     }
 }

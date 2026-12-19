@@ -43,7 +43,8 @@ class FoundationTest {
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         SampleCommands.register(dispatcher, catalog);
         var root = dispatcher.getRoot().getChild("buildsamples");
-        assertEquals(List.of("capture", "confirm", "import", "list", "palette", "place", "presets", "redo", "swap", "undo"),
+        assertEquals(List.of("capture", "confirm", "import", "line", "list", "palette", "place", "plane",
+                        "presets", "redo", "scatter", "swap", "undo"),
                 root.getChildren().stream().map(node -> node.getName()).sorted().toList());
         var palette = root.getChild("palette");
         assertEquals(List.of("apply", "clear", "delete", "list", "rename", "save", "show"),
@@ -53,6 +54,23 @@ class FoundationTest {
         var category = file.getChild("category");
         assertTrue(List.of(importer, file, category, category.getChild("sample")).stream()
                 .allMatch(node -> node.getCommand() != null));
+    }
+
+    @Test
+    void batchCommandsParseDefaultAndExplicitOptions() {
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        SampleCommands.register(dispatcher, SampleRegistry.loadBuiltIns());
+        for (String command : List.of(
+                "line build_samples:roof_edge ~ ~ ~ east 6",
+                "line build_samples:roof_edge ~ ~ ~ west 6 4 with theme_forest_village",
+                "plane build_samples:roof_edge ~ ~ ~ north 4 3 3 4 with theme_forest_village",
+                "scatter category:prop ~ ~ ~ 12 8 4 true false true seed -42 with theme_forest_village",
+                "scatter tag:tree ~ ~ ~ 12 8 4 true false true",
+                "scatter all ~ ~ ~ 12 8 4 true false false",
+                "scatter samples \"build_samples:roof_edge,build_samples:aincrad_gable_roof\" ~ ~ ~ 12 8 4 true false true")) {
+            var parsed = dispatcher.parse("buildsamples " + command, null);
+            assertTrue(!parsed.getReader().canRead() && parsed.getContext().getCommand() != null, command);
+        }
     }
 
     @Test

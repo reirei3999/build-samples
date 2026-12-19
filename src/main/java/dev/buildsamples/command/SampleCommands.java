@@ -1,7 +1,11 @@
 package dev.buildsamples.command;
 
+import static com.mojang.brigadier.arguments.BoolArgumentType.bool;
+import static com.mojang.brigadier.arguments.BoolArgumentType.getBool;
 import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
 import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
+import static com.mojang.brigadier.arguments.LongArgumentType.getLong;
+import static com.mojang.brigadier.arguments.LongArgumentType.longArg;
 import static com.mojang.brigadier.arguments.StringArgumentType.escapeIfRequired;
 import static com.mojang.brigadier.arguments.StringArgumentType.getString;
 import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
@@ -15,6 +19,7 @@ import static net.minecraft.commands.arguments.coordinates.BlockPosArgument.bloc
 import static net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
@@ -25,8 +30,10 @@ import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.importer.SchematicImporter;
 import dev.buildsamples.network.ServerNetworkHandler;
 import dev.buildsamples.placement.BuildEdits;
+import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.SampleCapture;
 import dev.buildsamples.placement.SampleTransform;
+import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.MaterialPalette;
 import dev.buildsamples.swap.MaterialPaletteStore;
@@ -42,9 +49,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Stream;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
@@ -59,6 +68,8 @@ public final class SampleCommands {
             "270", Rotation.COUNTERCLOCKWISE_90);
     private static final Map<String, Mirror> MIRRORS = Map.of(
             "none", Mirror.NONE, "x", Mirror.FRONT_BACK, "z", Mirror.LEFT_RIGHT);
+    private static final Map<String, Direction> DIRECTIONS = Map.of(
+            "north", Direction.NORTH, "east", Direction.EAST, "south", Direction.SOUTH, "west", Direction.WEST);
 
     private SampleCommands() {}
 
@@ -97,6 +108,9 @@ public final class SampleCommands {
                                                 run(ctx, () -> importSample(ctx, registry, category(ctx), true)))))))
                 .then(literal("place")
                         .then(placeArguments(registry)))
+                .then(repeatCommand(registry, false))
+                .then(repeatCommand(registry, true))
+                .then(scatterCommand(registry))
                 .then(literal("swap")
                         .then(argument("from", blockPos()).then(argument("to", blockPos()).then(rules(null)
                                 .executes(ctx -> run(ctx, () -> swap(ctx)))))))
@@ -151,6 +165,67 @@ public final class SampleCommands {
         return node.executes(ctx -> run(ctx, () -> place(ctx, registry, hasRotation, hasMirror, false)))
                 .then(literal("with").then(rules(registry).executes(ctx ->
                         run(ctx, () -> place(ctx, registry, hasRotation, hasMirror, true)))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> repeatCommand(SampleRegistry registry, boolean plane) {
+        var count = argument(plane ? "columns" : "count", integer(1, RepeatPlacement.MAX_INSTANCES));
+        if (plane) {
+            var rows = argument("rows", integer(1, RepeatPlacement.MAX_INSTANCES));
+            var strideZ = repeatOptions(argument("rowStride", integer(0, RepeatPlacement.MAX_STRIDE)),
+                    registry, true, true, true);
+            var strideX = repeatOptions(argument("stride", integer(0, RepeatPlacement.MAX_STRIDE)),
+                    registry, true, true, false).then(strideZ);
+            count.then(repeatOptions(rows, registry, true, false, false).then(strideX));
+        } else {
+            repeatOptions(count, registry, false, false, false)
+                    .then(repeatOptions(argument("stride", integer(0, RepeatPlacement.MAX_STRIDE)),
+                            registry, false, true, false));
+        }
+        return literal(plane ? "plane" : "line").then(argument("sample", id())
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                        registry.list(ctx.getSource().getServer()).stream().map(sample -> sample.id().toString()), builder))
+                .then(argument("origin", blockPos()).then(argument("direction", word())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(DIRECTIONS.keySet(), builder))
+                        .then(count))));
+    }
+
+    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> repeatOptions(
+            RequiredArgumentBuilder<CommandSourceStack, T> node, SampleRegistry registry,
+            boolean plane, boolean stride, boolean rowStride) {
+        return node.executes(ctx -> run(ctx, () -> repeat(ctx, registry, plane, stride, rowStride, false)))
+                .then(literal("with").then(rules(registry).executes(ctx ->
+                        run(ctx, () -> repeat(ctx, registry, plane, stride, rowStride, true)))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> scatterCommand(SampleRegistry registry) {
+        return literal("scatter")
+                .then(argument("group", id()).suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                        Stream.concat(Stream.concat(Stream.of("all", "tag:"), Arrays.stream(Category.values())
+                                        .map(value -> "category:" + value.getSerializedName())),
+                                registry.list(ctx.getSource().getServer()).stream().map(sample -> sample.id().toString())),
+                        builder)).then(scatterArguments(registry, false)))
+                .then(literal("samples").then(argument("ids", string()).then(scatterArguments(registry, true))));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, ?> scatterArguments(SampleRegistry registry,
+                                                                                   boolean explicitIds) {
+        var snap = scatterOptions(argument("groundSnap", bool()), registry, explicitIds, false)
+                .then(literal("seed").then(scatterOptions(argument("seed", longArg()), registry, explicitIds, true)));
+        return argument("origin", blockPos())
+                .then(argument("radius", integer(1, ScatterPlacement.MAX_RADIUS))
+                .then(argument("count", integer(1, ScatterPlacement.MAX_INSTANCES))
+                .then(argument("spacing", integer(0, ScatterPlacement.MAX_RADIUS * 2))
+                .then(argument("randomRotation", bool())
+                .then(argument("mirror", bool()).then(snap))))));
+    }
+
+    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> scatterOptions(
+            RequiredArgumentBuilder<CommandSourceStack, T> node, SampleRegistry registry,
+            boolean explicitIds, boolean seed) {
+        return node.executes(ctx -> run(ctx, () -> scatter(ctx, registry, explicitIds, seed, false)))
+                .then(literal("with").then(argument("rules", greedyString())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(MaterialPresets.names(), builder))
+                        .executes(ctx -> run(ctx, () -> scatter(ctx, registry, explicitIds, seed, true)))));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> category() {
@@ -451,6 +526,71 @@ public final class SampleCommands {
         return reportChanges(source, "Swapped region materials", edit.changes().size());
     }
 
+    private static int repeat(CommandContext<CommandSourceStack> ctx, SampleRegistry registry,
+                              boolean plane, boolean stride, boolean rowStride, boolean useRules) {
+        var source = ctx.getSource();
+        BuildSamples.config().checkPermission(source);
+        var sample = findSample(source, registry, getId(ctx, "sample"));
+        var settings = new RepeatPlacement.Settings(option(DIRECTIONS, getString(ctx, "direction"), "direction"),
+                getInteger(ctx, plane ? "columns" : "count"), plane ? getInteger(ctx, "rows") : 1,
+                stride ? getInteger(ctx, "stride") : 0, rowStride ? getInteger(ctx, "rowStride") : 0);
+        var rules = useRules
+                ? ReplacementParser.parse(getString(ctx, "rules"), sample, source.registryAccess())
+                : List.<Replacement>of();
+        var plan = BuildEdits.planRepeat(source.getLevel(), sample, getBlockPos(ctx, "origin"),
+                SampleTransform.IDENTITY, settings, rules);
+        return applyBatch(source, plan, (plane ? "Plane " : "Line ") + sample.id());
+    }
+
+    private static int scatter(CommandContext<CommandSourceStack> ctx, SampleRegistry registry,
+                               boolean explicitIds, boolean useSeed, boolean useRules) {
+        var source = ctx.getSource();
+        BuildSamples.config().checkPermission(source);
+        var candidates = explicitIds
+                ? Arrays.stream(getString(ctx, "ids").split(",", -1)).map(String::strip).distinct()
+                        .limit(ScatterPlacement.MAX_CANDIDATES + 1L).map(id -> {
+                            var parsed = Identifier.tryParse(id);
+                            if (parsed == null || parsed.getPath().isEmpty()) {
+                                throw new IllegalArgumentException("Invalid sample ID: " + id);
+                            }
+                            return findSample(source, registry, parsed);
+                        }).toList()
+                : scatterGroup(source, registry, getId(ctx, "group"));
+        var settings = new ScatterPlacement.Settings(getInteger(ctx, "radius"), getInteger(ctx, "count"),
+                getInteger(ctx, "spacing"), getBool(ctx, "randomRotation"), getBool(ctx, "mirror"),
+                getBool(ctx, "groundSnap"), useSeed ? getLong(ctx, "seed") : ThreadLocalRandom.current().nextLong());
+        var rules = useRules ? List.of(getString(ctx, "rules").strip().split("\\s+")) : List.<String>of();
+        var plan = BuildEdits.planScatter(source.getLevel(), candidates, getBlockPos(ctx, "origin"), settings,
+                rules, List.of());
+        return applyBatch(source, plan, "Scatter " + settings.count() + " samples");
+    }
+
+    private static List<BuildingSample> scatterGroup(CommandSourceStack source, SampleRegistry registry,
+                                                      Identifier group) {
+        return switch (group.getNamespace()) {
+            case "category" -> {
+                var category = category(group.getPath());
+                yield registry.list(source.getServer()).stream().filter(sample -> sample.category() == category).toList();
+            }
+            case "tag" -> registry.list(source.getServer()).stream()
+                    .filter(sample -> ScatterPlacement.matchesKeyword(sample, group.getPath())).toList();
+            case "minecraft" -> group.getPath().equals("all") ? registry.list(source.getServer())
+                    : List.of(findSample(source, registry, group));
+            default -> List.of(findSample(source, registry, group));
+        };
+    }
+
+    private static BuildingSample findSample(CommandSourceStack source, SampleRegistry registry, Identifier id) {
+        return registry.find(source.getServer(), id)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + id));
+    }
+
+    private static int applyBatch(CommandSourceStack source, BuildEdits.Plan plan, String label) {
+        var edit = BuildSamples.confirmations().apply(source.getLevel(), actor(source), plan, label);
+        recordHistory(source, edit, label);
+        return reportChanges(source, label, edit.changes().size());
+    }
+
     private static int confirm(CommandSourceStack source) {
         BuildSamples.config().checkPermission(source);
         var player = actor(source).orElseThrow(() -> new IllegalArgumentException("Confirmation must be run by a player"));
@@ -483,7 +623,10 @@ public final class SampleCommands {
     }
 
     private static Category category(CommandContext<CommandSourceStack> ctx) {
-        String name = getString(ctx, "category");
+        return category(getString(ctx, "category"));
+    }
+
+    private static Category category(String name) {
         return Arrays.stream(Category.values()).filter(value -> value.getSerializedName().equals(name)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown category: " + name));
     }

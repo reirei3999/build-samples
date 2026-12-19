@@ -4,13 +4,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
+import dev.buildsamples.placement.RepeatPlacement;
+import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
 import java.util.List;
+import java.util.OptionalInt;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,6 +34,47 @@ class GhostPreviewAndMaterialTest {
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void repeatPreviewShowsEachPlanePlacementAndSendsSameSettings() {
+        var ghost = new GhostPreviewState();
+        ghost.selectSample(sample(), false);
+        var settings = new RepeatPlacement.Settings(Direction.NORTH, 2, 2, 4, 5);
+        ghost.startRepeat(GhostPreviewState.PlacementMode.PLANE, settings);
+        var origin = new BlockPos(2, 64, 4);
+        var preview = ghost.resolveBatch(origin, null, pos -> OptionalInt.empty());
+        assertEquals(List.of(origin, origin.north(4), origin.east(5), origin.east(5).north(4)),
+                preview.snapshot().blocks().stream().map(GhostPreviewState.PreviewBlock::pos).toList());
+        assertEquals(settings, ((RepeatPlacePayload) preview.payload()).settings());
+        assertEquals(origin, ((RepeatPlacePayload) preview.payload()).origin());
+    }
+
+    @Test
+    void scatterPreviewUsesWorldHeightsAndMatchesPayloadAndSlice() {
+        var ghost = new GhostPreviewState();
+        var sample = sample();
+        ghost.selectSample(sample, false);
+        var origin = new BlockPos(22, 64, 40);
+        var settings = new ScatterPlacement.Settings(7, 5, 2, true, true, true, 135);
+        ghost.startScatter(GhostPreviewState.ScatterGroup.SELECTED, "", List.of(sample), settings);
+        var preview = ghost.resolveBatch(origin, null, p -> OptionalInt.of(p.getX() + 44));
+        var request = (ScatterPlacePayload) preview.payload();
+        assertEquals(settings, request.settings());
+        assertEquals(List.of(sample.id()), request.sampleIds());
+        assertEquals(preview.snapshot().blocks().stream().map(block -> block.pos().getY()).toList(),
+                request.previewHeights());
+        assertTrue(preview.snapshot().blocks().stream().allMatch(block -> block.pos().getY() == block.pos().getX() + 44));
+        ghost.adjustLayer(1_000);
+        assertEquals(preview.snapshot().bounds().max().getY() - origin.getY(), ghost.layerY());
+        assertThrows(IllegalArgumentException.class, () -> ghost.resolveBatch(origin, null, p -> OptionalInt.empty()));
+        ghost.startScatter(GhostPreviewState.ScatterGroup.FAVORITES, "", List.of(), settings);
+        assertThrows(IllegalArgumentException.class, () -> ghost.resolveBatch(origin, null, p -> OptionalInt.of(64)));
+    }
+
+    private static BuildingSample sample() {
+        return new BuildingSample(Identifier.parse("test:ghost"), BuildingSample.Category.PROP,
+                List.of(new BuildingSample.Cell(BlockPos.ZERO, Blocks.OAK_LOG.defaultBlockState(), "trunk")));
     }
 
     @Test

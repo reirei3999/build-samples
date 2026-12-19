@@ -70,6 +70,14 @@ public final class MaterialPresets {
         return List.copyOf(FOLIAGE.keySet());
     }
 
+    public static Optional<Block> familyIcon(String family) {
+        var wood = WOOD.get(family);
+        if (wood != null) {
+            return Optional.ofNullable(wood.get("planks"));
+        }
+        var stone = STONE.get(family);
+        return stone == null ? Optional.empty() : Optional.ofNullable(stone.get("full"));
+    }
     public static Optional<String> woodFamilyOf(Block block) {
         return familyOf(WOOD, block);
     }
