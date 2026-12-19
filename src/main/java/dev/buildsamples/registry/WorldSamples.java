@@ -52,4 +52,9 @@ final class WorldSamples extends SavedData {
         setDirty();
         return true;
     }
+
+    void put(BuildingSample sample) {
+        samples.put(sample.id(), sample);
+        setDirty();
+    }
 }

@@ -25,6 +25,7 @@ public final class ClientSampleStore {
     private List<BuildingSample> samples = sortedBuiltIns();
     private boolean receivedServerSamples;
     private Set<Identifier> customIds = Set.of();
+    private Set<Identifier> overrideIds = Set.of();
     private SchematicFilesPayload schematicFiles;
     private final SampleFavorites favorites = new SampleFavorites(
             FabricLoader.getInstance().getConfigDir().resolve("build_samples").resolve("favorites.txt"));
@@ -53,6 +54,7 @@ public final class ClientSampleStore {
         this.samples = sortedBuiltIns();
         this.receivedServerSamples = false;
         this.customIds = Set.of();
+        this.overrideIds = Set.of();
         this.schematicFiles = null;
         this.undoCount = 0;
         this.redoCount = 0;
@@ -101,6 +103,14 @@ public final class ClientSampleStore {
 
     public synchronized boolean isCustom(Identifier id) {
         return customIds.contains(id);
+    }
+
+    public synchronized void setOverrideIds(List<Identifier> ids) {
+        overrideIds = Set.copyOf(ids);
+    }
+
+    public synchronized boolean isBuiltInOverride(Identifier id) {
+        return overrideIds.contains(id) && customIds.contains(id);
     }
 
     public synchronized void setSchematicFiles(SchematicFilesPayload files) {

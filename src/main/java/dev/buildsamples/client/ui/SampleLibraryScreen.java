@@ -163,8 +163,11 @@ final class SampleLibraryScreen extends Screen {
     }
 
     private void updateDeleteLabel() {
-        deleteButton.setMessage(Component.translatable(
-                LABEL + (deleteConfirmation.isPending() ? "confirm_delete" : "delete")));
+        boolean override = ClientSampleStore.get().isBuiltInOverride(managedId);
+        String label = override
+                ? (deleteConfirmation.isPending() ? "confirm_reset" : "reset")
+                : (deleteConfirmation.isPending() ? "confirm_delete" : "delete");
+        deleteButton.setMessage(Component.translatable(LABEL + label));
     }
 
     @Override

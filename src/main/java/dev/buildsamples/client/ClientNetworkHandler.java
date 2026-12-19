@@ -9,12 +9,16 @@ import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.EditSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SampleEditSelectionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SampleOverrideIdsPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SaveSampleEditPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.HouseComposer.Draft;
@@ -71,6 +75,29 @@ public final class ClientNetworkHandler {
 
         ClientPlayNetworking.registerGlobalReceiver(CustomSampleIdsPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientSampleStore.get().setCustomIds(payload.ids())));
+
+        ClientPlayNetworking.registerGlobalReceiver(SampleOverrideIdsPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientSampleStore.get().setOverrideIds(payload.ids())));
+
+        ClientPlayNetworking.registerGlobalReceiver(SampleEditSelectionPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> {
+                    var client = context.client();
+                    if (client.level == null || !client.level.dimension().identifier().equals(payload.dimension())) {
+                        return;
+                    }
+                    var state = GhostPreviewState.get();
+                    if (payload.selection().isEmpty()) {
+                        if (state.editingSampleId() != null) {
+                            state.clearCaptureSelection();
+                        }
+                        return;
+                    }
+                    var selection = payload.selection().orElseThrow();
+                    state.beginSampleEdit(selection.sampleId(), selection.from(), selection.to(), client.level.dimension());
+                    if (client.gui.screen() instanceof SampleBrowserScreen browser) {
+                        browser.onClose();
+                    }
+                }));
 
         ClientPlayNetworking.registerGlobalReceiver(SchematicFilesPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> ClientSampleStore.get().setSchematicFiles(payload)));
@@ -218,6 +245,19 @@ public final class ClientNetworkHandler {
     public static boolean canManageSamples() {
         return ClientPlayNetworking.canSend(RenameSamplePayload.TYPE)
                 && ClientPlayNetworking.canSend(DeleteSamplePayload.TYPE);
+    }
+
+    public static boolean canEditSamples() {
+        return ClientPlayNetworking.canSend(EditSamplePayload.TYPE)
+                && ClientPlayNetworking.canSend(SaveSampleEditPayload.TYPE);
+    }
+
+    public static void editSample(Identifier id) {
+        sendSampleUpdate(new EditSamplePayload(id));
+    }
+
+    public static void saveSampleEdit(Identifier id, CaptureSelection selection) {
+        sendSampleUpdate(new SaveSampleEditPayload(id, selection.pos1(), selection.pos2()));
     }
 
     public static void importSample(String filename, Identifier id, Category category) {

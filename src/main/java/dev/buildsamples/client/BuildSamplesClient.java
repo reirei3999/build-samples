@@ -340,6 +340,10 @@ public final class BuildSamplesClient implements ClientModInitializer {
         return keyCapturePos.getTranslatedKeyMessage();
     }
 
+    public static Component openBrowserKey() {
+        return keyOpenBrowser.getTranslatedKeyMessage();
+    }
+
     private static boolean isShiftDown() {
         return InputConstants.isKeyDown(InputConstants.KEY_LSHIFT)
                 || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT);

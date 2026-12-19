@@ -8,6 +8,8 @@ Build with **JDK 25** and `./gradlew build` (Windows: `gradlew.bat build`). Put 
 
 ## In-Game UI, Ghost Preview & Hotkeys
 
+**[日本語クイックリファレンス（v0.3.0）](QUICK_REFERENCE.md)** — 操作・コマンド早見表とサーバー側 MOD の要否。
+
 All keybindings are customizable under **Controls → Build Samples**:
 
 | Default Key | Action |
@@ -34,7 +36,9 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 
 - **Import:** As a game master, put a `.schem` or `.schematic` file in the server's `config/build_samples/schematics/` folder (your local config in single-player). Open **Browse → Import**, select a file, choose its category and sample name, and click **Import**.
 - **Manage:** Select a captured or imported sample and click **Manage** to rename it or confirm deletion. Changes are saved in the current world and synced to connected clients. Built-in samples cannot be changed.
+- **Edit a sample:** Select a sample and click **Edit** to place it in the world for editing. Change the placed blocks, then press `B` and click **Save** in the Capture tab to save under the same ID.
 - **Favorites:** Select any sample and click **Pin** or **Unpin**. Use **Favorites** at the top of the browser to show only pinned samples. Pins are saved by sample ID in your client config and are not shared with the server.
+- **Browser layout:** The sample list gets more space; on wider screens it sits beside the preview.
 - **3D Preview (v0.4.0):** Select a sample, drag its model to orbit, or scroll over it to zoom. Use **Auto** to toggle rotation and **Reset** to restore the view. Use the **< / >** buttons beside the model to cycle theme, wood, stone, roof, and saved town palettes; the model updates with each step. Click a material name to open the block icon picker. For individual block overrides, choose a role (such as `@wall` or `@roof`) and use the grid, inventory, or held block.
 - **Capture:** Aim at a block and press `C`, or open the **Capture** tab while aiming and use the Pos 1 / Pos 2 buttons. The green wireframe shows the selected region and the HUD shows its live X × Y × Z dimensions. **Look ±1** moves the face toward or away from your view direction, including up and down; the **X/Y/Z ±1** buttons adjust the positive face of the chosen axis. Each dimension stays at least one block wide.
 - **Batch placement (一括配置):** Open **Browse → Batch**. Use **Line** for walls, fences, or street trees, **Plane** for floors and larger grids, or **Scatter** for trees, bushes, and props. Select a sample for repeat placement, or scatter the selected sample, the browser category (or selected sample's category), a tag/keyword, or your favorites. Configure the batch, then choose **Start ghost preview**, aim/lock as usual, and place with **Right-Click** or **V**. One Undo or Redo covers the entire batch.
@@ -48,6 +52,7 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 1. `B` キーでブラウザを開き、**家を合成**を選びます。元の家は同梱の `dormer_hearth_cottage` や `hip_roof_bay_workshop` などから選べます。
 2. 屋根、方角ごとの壁・窓、Y 座標ごとの床を選び、同じカテゴリのサンプルに差し替えます。パーツは元の位置に合わせて調整されます。方角は配置時の回転・反転をかける前のものです。
 3. **素材配合**では役割または個別パーツを選び、例として `stone_bricks*60,cracked_stone_bricks*25,mossy_stone_bricks*15` を適用できます。比率の合計は100でなくても構いません。任意のシードを指定すると、同じサンプルとシードで同じ配合になります。
+   合成・素材配合画面の 3D プレビューに変更が即時反映されます。ドラッグで回転し、スクロールで拡大・縮小できます。
 4. ゴーストプレビューを開始し、右クリックまたは `V` で配置します。再利用する場合は合成画面で ID を入力して**カスタムサンプルとして保存**を選びます。合成した形状と配合済みの素材がワールドに登録されます。
 
 ## Commands

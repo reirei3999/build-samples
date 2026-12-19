@@ -17,7 +17,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
-final class HouseComposerScreen extends Screen {
+final class HouseComposerScreen extends HousePreviewScreen {
     private final Screen parent;
     private final List<BuildingSample> bases;
     private final LinkedHashMap<String, Identifier> selections = new LinkedHashMap<>();
@@ -25,6 +25,9 @@ final class HouseComposerScreen extends Screen {
     private int partIndex;
     private String saveId = "";
     private String error = "";
+    private String previewError = "";
+    private int controlsX;
+    private int controlsWidth;
 
     HouseComposerScreen(Screen parent) {
         super(Component.translatable("screen.build_samples.compose.title"));
@@ -46,10 +49,13 @@ final class HouseComposerScreen extends Screen {
 
     @Override
     protected void init() {
-        int panel = Math.min(355, width - 20);
-        int x = (width - panel) / 2;
-        int half = (panel - 4) / 2;
+        int backWidth = Math.min(355, width - 20);
         if (base != null) {
+            var controls = layoutWithPreview(37);
+            int x = controlsX = controls.left();
+            int panel = controlsWidth = controls.width();
+            int half = (panel - 4) / 2;
+            refreshPreview();
             cycleRow(x, 37, panel, Component.translatable("screen.build_samples.compose.base", base.id()), delta -> {
                 base = bases.get(Math.floorMod(bases.indexOf(base) + delta, bases.size()));
                 selections.clear();
@@ -92,7 +98,17 @@ final class HouseComposerScreen extends Screen {
                     btn -> save()).bounds(x, 169, panel, 20).build());
         }
         addRenderableWidget(Button.builder(Component.translatable("gui.back"), btn -> onClose())
-                .bounds(x, height - 27, panel, 20).build());
+                .bounds((width - backWidth) / 2, height - 27, backWidth, 20).build());
+    }
+
+    private void refreshPreview() {
+        try {
+            updatePreview(compose(draft()));
+            previewError = "";
+        } catch (IllegalArgumentException e) {
+            updatePreview(null);
+            previewError = e.getMessage();
+        }
     }
 
     private void cycleRow(int x, int y, int panel, Component label, IntConsumer cycle) {
@@ -187,11 +203,12 @@ final class HouseComposerScreen extends Screen {
                     width / 2, 47, 0xFFFFFFFF);
         } else {
             var feedback = ClientSampleStore.get().activeFeedback();
-            String status = !error.isEmpty() ? error : feedback.map(ClientSampleStore.Feedback::message)
+            String localError = error.isEmpty() ? previewError : error;
+            String status = !localError.isEmpty() ? localError : feedback.map(ClientSampleStore.Feedback::message)
                     .orElseGet(() -> Component.translatable("screen.build_samples.compose.changed", selections.size()).getString());
-            int color = !error.isEmpty() || feedback.isPresent() && !feedback.get().success() ? 0xFFFF8888 : 0xFFFFFFFF;
-            graphics.centeredText(font, Component.literal(font.plainSubstrByWidth(status, width - 16)),
-                    width / 2, 197, color);
+            int color = !localError.isEmpty() || feedback.isPresent() && !feedback.get().success() ? 0xFFFF8888 : 0xFFFFFFFF;
+            graphics.centeredText(font, Component.literal(font.plainSubstrByWidth(status, controlsWidth)),
+                    controlsX + controlsWidth / 2, 197, color);
         }
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }

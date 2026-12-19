@@ -42,6 +42,10 @@ public final class BuildSamplesPayloads {
                 SchematicFilesPayload.TYPE, SchematicFilesPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
         PayloadTypeRegistry.clientboundPlay().register(
                 ApplyPalettePayload.TYPE, ApplyPalettePayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(
+                SampleEditSelectionPayload.TYPE, SampleEditSelectionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().registerLarge(
+                SampleOverrideIdsPayload.TYPE, SampleOverrideIdsPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
         PayloadTypeRegistry.serverboundPlay().register(
                 RequestSyncPayload.TYPE, RequestSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
@@ -54,6 +58,10 @@ public final class BuildSamplesPayloads {
                 ScatterPlacePayload.TYPE, ScatterPlacePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 CaptureSamplePayload.TYPE, CaptureSamplePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                EditSamplePayload.TYPE, EditSamplePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                SaveSampleEditPayload.TYPE, SaveSampleEditPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 HistoryActionPayload.TYPE, HistoryActionPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
@@ -278,6 +286,72 @@ public final class BuildSamplesPayloads {
         public CaptureSamplePayload {
             from = from.immutable();
             to = to.immutable();
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record EditSamplePayload(Identifier sampleId) implements CustomPacketPayload {
+        public static final Type<EditSamplePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "edit_sample"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, EditSamplePayload> STREAM_CODEC =
+                Identifier.STREAM_CODEC.map(EditSamplePayload::new, EditSamplePayload::sampleId).cast();
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record SaveSampleEditPayload(Identifier sampleId, BlockPos from, BlockPos to) implements CustomPacketPayload {
+        public static final Type<SaveSampleEditPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "save_sample_edit"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SaveSampleEditPayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        Identifier.STREAM_CODEC, SaveSampleEditPayload::sampleId,
+                        BlockPos.STREAM_CODEC, SaveSampleEditPayload::from,
+                        BlockPos.STREAM_CODEC, SaveSampleEditPayload::to,
+                        SaveSampleEditPayload::new);
+
+        public SaveSampleEditPayload {
+            from = from.immutable();
+            to = to.immutable();
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record SampleEditSelectionPayload(Identifier dimension, Optional<CaptureSamplePayload> selection)
+            implements CustomPacketPayload {
+        public static final Type<SampleEditSelectionPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "sample_edit_selection"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SampleEditSelectionPayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        Identifier.STREAM_CODEC, SampleEditSelectionPayload::dimension,
+                        ByteBufCodecs.optional(CaptureSamplePayload.STREAM_CODEC), SampleEditSelectionPayload::selection,
+                        SampleEditSelectionPayload::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record SampleOverrideIdsPayload(List<Identifier> ids) implements CustomPacketPayload {
+        public static final Type<SampleOverrideIdsPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "sample_override_ids"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SampleOverrideIdsPayload> STREAM_CODEC =
+                StreamCodec.composite(Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()),
+                        SampleOverrideIdsPayload::ids, SampleOverrideIdsPayload::new);
+
+        public SampleOverrideIdsPayload {
+            ids = List.copyOf(ids);
         }
 
         @Override

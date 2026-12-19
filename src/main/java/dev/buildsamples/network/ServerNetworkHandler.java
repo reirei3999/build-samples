@@ -10,6 +10,7 @@ import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.EditSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
@@ -17,12 +18,16 @@ import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SampleEditSelectionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SampleOverrideIdsPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SaveSampleEditPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.BuildEdits;
 import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.SampleCapture;
+import dev.buildsamples.placement.SampleEditPlacement;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.swap.MaterialPalette;
 import dev.buildsamples.swap.MaterialPaletteStore;
@@ -37,6 +42,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -46,6 +52,7 @@ public final class ServerNetworkHandler {
     private static final Map<UUID, Long> LAST_SYNC_REQUEST_MS = new HashMap<>();
     private static final Map<UUID, String> ACTIVE_PALETTES = new HashMap<>();
     private static final Map<UUID, Long> PLACEMENT_SEEDS = new HashMap<>();
+    private static final Map<UUID, SampleEdit> SAMPLE_EDITS = new HashMap<>();
 
     private ServerNetworkHandler() {}
 
@@ -58,6 +65,7 @@ public final class ServerNetworkHandler {
                     LAST_SYNC_REQUEST_MS.remove(handler.player.getUUID());
                     ACTIVE_PALETTES.remove(handler.player.getUUID());
                     PLACEMENT_SEEDS.remove(handler.player.getUUID());
+                    SAMPLE_EDITS.remove(handler.player.getUUID());
                     BuildSamples.confirmations().clear(handler.player.getUUID());
                 }));
 
@@ -66,6 +74,7 @@ public final class ServerNetworkHandler {
             LAST_SYNC_REQUEST_MS.clear();
             ACTIVE_PALETTES.clear();
             PLACEMENT_SEEDS.clear();
+            SAMPLE_EDITS.clear();
         });
 
         ServerPlayNetworking.registerGlobalReceiver(RequestSyncPayload.TYPE, (payload, context) ->
@@ -83,6 +92,10 @@ public final class ServerNetworkHandler {
 
         ServerPlayNetworking.registerGlobalReceiver(CaptureSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleCapture(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(EditSamplePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleEdit(context.player(), payload.sampleId())));
+        ServerPlayNetworking.registerGlobalReceiver(SaveSampleEditPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleSaveEdit(context.player(), payload)));
 
         ServerPlayNetworking.registerGlobalReceiver(HistoryActionPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleHistory(context.player(), payload.redo())));
@@ -124,24 +137,29 @@ public final class ServerNetworkHandler {
         }
         var server = player.level().getServer();
         var registry = BuildSamples.registry();
-        sendSamples(player, registry.list(server), new CustomSampleIdsPayload(registry.customIds(server)));
+        sendSamples(player, registry.list(server), new CustomSampleIdsPayload(registry.customIds(server)),
+                new SampleOverrideIdsPayload(registry.overrideIds(server)));
     }
 
     public static void broadcastSamples(MinecraftServer server) {
         var registry = BuildSamples.registry();
         var samples = registry.list(server);
         var customIds = new CustomSampleIdsPayload(registry.customIds(server));
+        var overrideIds = new SampleOverrideIdsPayload(registry.overrideIds(server));
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (ServerPlayNetworking.canSend(player, SyncSamplesPayload.TYPE)) {
-                sendSamples(player, samples, customIds);
+                sendSamples(player, samples, customIds, overrideIds);
             }
         }
     }
 
     private static void sendSamples(ServerPlayer player, List<BuildingSample> samples,
-                                    CustomSampleIdsPayload customIds) {
+                                    CustomSampleIdsPayload customIds, SampleOverrideIdsPayload overrideIds) {
         if (ServerPlayNetworking.canSend(player, CustomSampleIdsPayload.TYPE)) {
             ServerPlayNetworking.send(player, customIds);
+        }
+        if (ServerPlayNetworking.canSend(player, SampleOverrideIdsPayload.TYPE)) {
+            ServerPlayNetworking.send(player, overrideIds);
         }
         var history = BuildSamples.history(player.level().getServer());
         ServerPlayNetworking.send(player, new SyncSamplesPayload(
@@ -278,6 +296,46 @@ public final class ServerNetworkHandler {
         }
     }
 
+    private static void handleEdit(ServerPlayer player, Identifier id) {
+        if (!ServerPlayNetworking.canSend(player, SampleEditSelectionPayload.TYPE)) {
+            return;
+        }
+        try {
+            checkManagementPermission(player);
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
+            var sample = findSample(player, id);
+            var level = player.level();
+            var dimension = level.dimension().identifier();
+            var placement = SampleEditPlacement.beside(sample, player.blockPosition(), player.getDirection());
+            applyPlacement(player, placement.plan(level, sample), "Edit " + id, "Placed " + id + " for editing");
+            SAMPLE_EDITS.put(player.getUUID(), new SampleEdit(sample, placement.origin(), dimension));
+            ServerPlayNetworking.send(player, new SampleEditSelectionPayload(dimension, Optional.of(
+                    new CaptureSamplePayload(id, sample.category(), placement.from(), placement.to()))));
+        } catch (IllegalArgumentException e) {
+            sendFeedback(player, false, e.getMessage());
+        }
+    }
+
+    private static void handleSaveEdit(ServerPlayer player, SaveSampleEditPayload payload) {
+        updateCustomSamples(player, server -> {
+            checkManagementPermission(player);
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
+            var level = player.level();
+            var dimension = level.dimension().identifier();
+            var edit = SAMPLE_EDITS.get(player.getUUID());
+            if (edit == null || !edit.dimension().equals(dimension) || !edit.sample().id().equals(payload.sampleId())) {
+                throw new IllegalArgumentException("Start editing this sample before saving");
+            }
+            var sample = SampleCapture.captureEdit(level, edit.sample(), edit.origin(), payload.from(), payload.to());
+            BuildSamples.registry().saveEdit(server, sample);
+            SAMPLE_EDITS.remove(player.getUUID());
+            if (ServerPlayNetworking.canSend(player, SampleEditSelectionPayload.TYPE)) {
+                ServerPlayNetworking.send(player, new SampleEditSelectionPayload(dimension, Optional.empty()));
+            }
+            return "Saved " + sample.id() + " (" + sample.cells().size() + " blocks)";
+        });
+    }
+
     private static void handleSchematicFiles(ServerPlayer player) {
         if (!ServerPlayNetworking.canSend(player, SchematicFilesPayload.TYPE)) {
             return;
@@ -348,4 +406,6 @@ public final class ServerNetworkHandler {
     private interface SampleUpdate {
         String apply(MinecraftServer server) throws IOException;
     }
+
+    private record SampleEdit(BuildingSample sample, BlockPos origin, Identifier dimension) {}
 }

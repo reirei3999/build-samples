@@ -75,6 +75,7 @@ public final class SampleBrowserScreen extends Screen {
     private String captureIdText = "sao:custom_sample";
     private Category captureCategory = Category.WALL;
     private String captureError = "";
+    private Identifier editingSampleId;
 
     private EditBox searchBox;
     private EditBox customRulesBox;
@@ -186,7 +187,7 @@ public final class SampleBrowserScreen extends Screen {
         favoritesOnly = rememberedState.favoritesOnly();
         searchQuery = rememberedState.searchQuery();
         scrollOffset = rememberedState.scrollOffset();
-        captureTab = rememberedState.captureTab();
+        captureTab = GhostPreviewState.get().editingSampleId() != null || rememberedState.captureTab();
         awaitingSampleSync = ClientNetworkHandler.isAwaitingSampleSync();
         restoreSampleSelection(rememberedState.selectedSampleId());
         restoredViewState = true;
@@ -259,10 +260,9 @@ public final class SampleBrowserScreen extends Screen {
         inspectedSample = state.selectedSample();
         previewSnapshot = null;
         previewLayout = null;
-        int totalW = width - margin * 2;
-        int panelGap = compact ? 6 : 10;
-        insW = Math.min(224, Math.max(148, (int) (totalW * (compact ? 0.44 : 0.35))));
-        int leftW = Math.max(110, totalW - insW - panelGap);
+        var columns = BrowseColumnLayout.fit(width, margin, compact);
+        insW = columns.inspectorWidth();
+        int leftW = columns.browseWidth();
 
         int toolbarHeight = 18;
         int tbGap = 3;
@@ -289,7 +289,7 @@ public final class SampleBrowserScreen extends Screen {
 
         // Category selector: 2-row pills on wide screens, cycle bar on compact screens
         int curLeftY = startY + toolbarHeight + 4;
-        if (leftW >= 260) {
+        if (!compact && leftW >= 260) {
             int cols = 7;
             int tabGap = 2;
             int tabW = (leftW - (cols - 1) * tabGap) / cols;
@@ -374,7 +374,7 @@ public final class SampleBrowserScreen extends Screen {
         gridCols = gridW >= 350 ? 3 : (gridW >= 210 ? 2 : 1);
 
         // Right inspector panel (strictly budgeted vertically so zero overlap at 341x256 and above)
-        insX = margin + leftW + panelGap;
+        insX = columns.inspectorX();
         insY = panels.inspectorY();
         insH = Math.max(120, height - insY - margin);
 
@@ -708,6 +708,16 @@ public final class SampleBrowserScreen extends Screen {
         }
     }
 
+    record BrowseColumnLayout(int browseWidth, int inspectorX, int inspectorWidth) {
+        static BrowseColumnLayout fit(int width, int margin, boolean compact) {
+            int available = width - 2 * margin;
+            int gap = compact ? 6 : 10;
+            int inspectorWidth = Math.clamp(available * 7 / 25, 148, 200);
+            int inspectorX = width - margin - inspectorWidth;
+            return new BrowseColumnLayout(inspectorX - gap - margin, inspectorX, inspectorWidth);
+        }
+    }
+
     record BrowsePanelLayout(int gridHeight, int inspectorY, int selectionToolbarY) {
         static BrowsePanelLayout fit(int height, int margin, int startY, int gridY, int toolbarHeight,
                                      boolean compact) {
@@ -724,8 +734,8 @@ public final class SampleBrowserScreen extends Screen {
         private static final int CONTROLS = 18;
 
         static PreviewPanelLayout fit(int x, int y, int width, int height) {
-            if (width >= 330) {
-                int previewWidth = (width - GAP) / 2;
+            if (width >= 365) {
+                int previewWidth = Math.clamp(width / 3, 140, 220);
                 return new PreviewPanelLayout(new ScreenRectangle(x + width - previewWidth, y, previewWidth, height),
                         new ScreenRectangle(x, y, width - previewWidth - GAP, height));
             }
@@ -761,7 +771,9 @@ public final class SampleBrowserScreen extends Screen {
 
     private void addSelectionToolbar(int x, int y, int toolbarW, int toolbarH) {
         var store = ClientSampleStore.get();
-        int buttonW = (toolbarW - 8) / 3;
+        int gap = 3;
+        int buttonW = (toolbarW - 3 * gap) / 4;
+        int step = buttonW + gap;
         boolean pinned = inspectedSample != null && store.isFavorite(inspectedSample.id());
         addRenderableWidget(Button.builder(Component.translatable(pinned
                 ? "screen.build_samples.favorites.unpin" : "screen.build_samples.favorites.pin"), btn -> {
@@ -771,16 +783,23 @@ public final class SampleBrowserScreen extends Screen {
         manageButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.library.manage"), btn ->
                         minecraft.gui.setScreen(new SampleLibraryScreen(this, inspectedSample.id())))
-                .bounds(x + buttonW + 4, y, buttonW, toolbarH).build());
+                .bounds(x + step, y, buttonW, toolbarH).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.edit"), btn ->
+                ClientNetworkHandler.editSample(inspectedSample.id()))
+                .bounds(x + 2 * step, y, buttonW, toolbarH).build())
+                .active = inspectedSample != null && ClientNetworkHandler.canEditSamples();
         addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.batch.open"), btn ->
                 minecraft.gui.setScreen(new BatchPlacementScreen(this, selectedCategory, searchQuery)))
-                .bounds(x + 2 * (buttonW + 4), y, toolbarW - 2 * (buttonW + 4), toolbarH).build())
+                .bounds(x + 3 * step, y, toolbarW - 3 * step, toolbarH).build())
                 .active = inspectedSample != null;
         updateManageButton();
     }
 
     private void initCaptureTab(int margin, int startY) {
         var state = GhostPreviewState.get();
+        editingSampleId = state.editingSampleId();
+        var category = editingSampleId == null ? captureCategory : ClientSampleStore.get().find(editingSampleId)
+                .map(BuildingSample::category).orElse(captureCategory);
         int panelW = Math.min(360, width - margin * 2);
         int panelX = (width - panelW) / 2;
         var layout = CapturePanelLayout.fit(height - startY - margin);
@@ -811,7 +830,7 @@ public final class SampleBrowserScreen extends Screen {
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.capture.clear_pos"),
                 btn -> {
-                    state.clearCaptureSelection();
+                    state.clearCaptureBounds();
                     captureError = "";
                     rebuildWidgets();
                 }).bounds(panelX + 16 + thirdW * 2, cornerY, thirdW, buttonH).build());
@@ -834,7 +853,8 @@ public final class SampleBrowserScreen extends Screen {
         captureIdBox = new EditBox(font, panelX + 8, startY + layout.idY(), idW, buttonH,
                 Component.translatable("screen.build_samples.capture.id"));
         captureIdBox.setMaxLength(128);
-        captureIdBox.setValue(captureIdText);
+        captureIdBox.setValue(editingSampleId == null ? captureIdText : editingSampleId.toString());
+        captureIdBox.setEditable(editingSampleId == null);
         captureIdBox.setResponder(val -> {
             captureIdText = val;
             captureError = "";
@@ -844,17 +864,28 @@ public final class SampleBrowserScreen extends Screen {
         int categoryX = layout.compact() ? panelX + 12 + idW : panelX + 8;
         addRenderableWidget(Button.builder(
                 Component.literal(Component.translatable("screen.build_samples.capture.category").getString()
-                        + ": " + categoryLabel(captureCategory).getString()),
+                        + ": " + categoryLabel(category).getString()),
                 btn -> {
                     Category[] values = Category.values();
                     captureCategory = values[(captureCategory.ordinal() + 1) % values.length];
                     rebuildWidgets();
-                }).bounds(categoryX, startY + layout.categoryY(), panelX + panelW - 8 - categoryX, buttonH).build());
+                }).bounds(categoryX, startY + layout.categoryY(), panelX + panelW - 8 - categoryX, buttonH).build())
+                .active = editingSampleId == null;
 
         addRenderableWidget(Button.builder(
-                Component.translatable("screen.build_samples.capture.submit"),
+                Component.translatable(editingSampleId == null
+                        ? "screen.build_samples.capture.submit" : "screen.build_samples.capture.save_edit"),
                 btn -> submitCapture())
-                .bounds(panelX + 8, startY + layout.submitY(), panelW - 16, layout.submitHeight()).build());
+                .bounds(panelX + 8, startY + layout.submitY(),
+                        editingSampleId == null ? panelW - 16 : halfW, layout.submitHeight()).build());
+        if (editingSampleId != null) {
+            addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.capture.cancel_edit"),
+                    btn -> {
+                        state.clearCaptureSelection();
+                        switchTab(false);
+                    }).bounds(panelX + 12 + halfW, startY + layout.submitY(),
+                            panelW - 20 - halfW, layout.submitHeight()).build());
+        }
     }
 
     record CapturePanelLayout(boolean compact, int panelHeight, int buttonHeight, int cornerY, int idLabelY,
@@ -937,6 +968,14 @@ public final class SampleBrowserScreen extends Screen {
             captureError = Component.translatable("screen.build_samples.capture.err_pos").getString();
             return;
         }
+        if (editingSampleId != null) {
+            if (editingSampleId.equals(state.editingSampleId())) {
+                ClientSampleStore.get().showClientNotice(true, "");
+                captureError = "";
+                ClientNetworkHandler.saveSampleEdit(editingSampleId, selection);
+            }
+            return;
+        }
         String rawId = captureIdText == null ? "" : captureIdText.strip().toLowerCase(Locale.ROOT);
         if (rawId.isEmpty()) {
             captureError = Component.translatable("screen.build_samples.capture.err_id").getString();
@@ -956,7 +995,11 @@ public final class SampleBrowserScreen extends Screen {
     @Override
     public void tick() {
         finishSampleSync();
-        if (!captureTab) {
+        if (captureTab) {
+            if (editingSampleId != null && GhostPreviewState.get().editingSampleId() == null) {
+                switchTab(false);
+            }
+        } else {
             var selected = GhostPreviewState.get().selectedSample();
             if (inspectedSample != selected) {
                 rebuildWidgets();
@@ -1128,8 +1171,13 @@ public final class SampleBrowserScreen extends Screen {
         graphics.text(font, Component.translatable("screen.build_samples.capture.id_label"),
                 panelX + 8, panelY + layout.idLabelY(), 0xFFCBD5E1, false);
 
-        if (!captureError.isEmpty()) {
-            graphics.text(font, truncate(captureError, panelW - 16), panelX + 8, panelY + layout.errorY(),
+        String error = captureError;
+        if (error.isEmpty() && editingSampleId != null) {
+            error = ClientSampleStore.get().activeFeedback().filter(feedback -> !feedback.success())
+                    .map(ClientSampleStore.Feedback::message).orElse("");
+        }
+        if (!error.isEmpty()) {
+            graphics.text(font, truncate(error, panelW - 16), panelX + 8, panelY + layout.errorY(),
                     0xFFF87171, true);
         }
     }
