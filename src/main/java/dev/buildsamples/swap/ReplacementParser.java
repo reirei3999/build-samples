@@ -18,6 +18,8 @@ import net.minecraft.world.level.block.Block;
 public final class ReplacementParser {
     private static final String PALETTE_PREFIX = "palette:";
     private static final String SEED_PREFIX = "seed=";
+    private static final int MAX_PALETTE_DEPTH = 4;
+    private static final int MAX_EXPANDED_TOKENS = 256;
 
     private ReplacementParser() {}
 
@@ -43,7 +45,7 @@ public final class ReplacementParser {
             return List.of();
         }
         var expanded = new ArrayList<String>(tokens.size());
-        expandPalettes(tokens, sample, paletteStore, new HashSet<>(), expanded);
+        expandPalettes(tokens, sample, paletteStore, new HashSet<>(), 0, expanded);
         long seed = extractSeed(expanded);
 
         var rules = new ArrayList<Replacement>(expanded.size());
@@ -65,7 +67,7 @@ public final class ReplacementParser {
                             .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + token)));
                 }
             } else if (pair.length == 2 && !pair[0].isEmpty() && !pair[1].isEmpty()) {
-                rules.add(parseReplacement(registries, sample, pair[0], pair[1]));
+                rules.add(parseReplacement(registries, sample, pair[0], pair[1], seed));
             } else {
                 throw new IllegalArgumentException("Expected source=target or a named preset: " + token);
             }
@@ -74,7 +76,10 @@ public final class ReplacementParser {
     }
 
     private static void expandPalettes(List<String> tokens, BuildingSample sample, MaterialPaletteStore paletteStore,
-                                       Set<String> visitedPalettes, List<String> out) {
+                                       Set<String> visitedPalettes, int depth, List<String> out) {
+        if (depth > MAX_PALETTE_DEPTH) {
+            throw new IllegalArgumentException("Material palette nesting exceeds maximum depth of " + MAX_PALETTE_DEPTH);
+        }
         for (String raw : tokens) {
             if (raw == null || raw.isBlank()) {
                 continue;
@@ -91,9 +96,13 @@ public final class ReplacementParser {
                     throw new IllegalArgumentException("Cyclic palette reference: " + validId);
                 }
                 MaterialPalette palette = loadPalette(paletteStore, validId);
-                expandPalettes(palette.toRuleTokens(sample, null), sample, paletteStore, visitedPalettes, out);
+                expandPalettes(palette.toRuleTokens(sample, null), sample, paletteStore, visitedPalettes, depth + 1, out);
                 visitedPalettes.remove(validId);
             } else {
+                if (out.size() >= MAX_EXPANDED_TOKENS) {
+                    throw new IllegalArgumentException(
+                            "Expanded replacement rules exceed maximum of " + MAX_EXPANDED_TOKENS + " tokens");
+                }
                 out.add(token);
             }
         }
@@ -136,7 +145,7 @@ public final class ReplacementParser {
     }
 
     private static Replacement parseReplacement(HolderLookup.Provider registries, BuildingSample sample,
-                                                String from, String to) {
+                                                String from, String to, long seed) {
         if (from.startsWith("@")) {
             String role = from.substring(1);
             if (sample == null) {
@@ -146,8 +155,12 @@ public final class ReplacementParser {
                 throw new IllegalArgumentException("Unknown role for " + sample.id() + ": " + from);
             }
             if (to.startsWith("%")) {
-                var preset = MaterialPresets.find(to.substring(1))
-                        .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + to));
+                String presetName = to.substring(1);
+                var preset = WeatheringPresets.isWeathering(presetName)
+                        ? WeatheringPresets.find(presetName, seed)
+                                .orElseThrow(() -> new IllegalArgumentException("Unknown weathering preset: " + to))
+                        : MaterialPresets.find(presetName)
+                                .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + to));
                 return Replacement.forRole(role, preset);
             }
             return Replacement.role(role, block(to));

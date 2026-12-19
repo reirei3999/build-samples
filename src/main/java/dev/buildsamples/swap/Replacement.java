@@ -35,7 +35,22 @@ public interface Replacement {
     }
 
     static Replacement forRole(String name, Replacement replacement) {
-        return (state, role) -> name.equals(role) ? replacement.replace(state, role) : Optional.empty();
+        return new Replacement() {
+            @Override
+            public Optional<BlockState> replace(BlockState state, String role) {
+                return name.equals(role) ? replacement.replace(state, role) : Optional.empty();
+            }
+
+            @Override
+            public Optional<BlockState> replace(BlockState state, String role, BlockPos worldPos, long seed) {
+                return name.equals(role) ? replacement.replace(state, role, worldPos, seed) : Optional.empty();
+            }
+
+            @Override
+            public boolean isPostPass() {
+                return replacement.isPostPass();
+            }
+        };
     }
 
     static Replacement palette(Map<Block, Block> blocks) {
