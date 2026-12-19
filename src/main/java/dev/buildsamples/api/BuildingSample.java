@@ -41,7 +41,7 @@ public record BuildingSample(Identifier id, Category category, List<Cell> cells)
     public enum Category implements StringRepresentable {
         WALL("wall"), WINDOW("window"), ROOF("roof"), FLOOR("floor"),
         PILLAR("pillar"), ARCH("arch"), GATE("gate"), BALCONY("balcony"), STAIR("stair"),
-        TOWER("tower"), PROP("prop"), OTHER("other");
+        TOWER("tower"), PROP("prop"), OTHER("other"), PLANT("plant");
 
         private final String name;
 

@@ -20,7 +20,7 @@ import net.minecraft.server.MinecraftServer;
 public final class SampleRegistry {
     private static final List<String> CATALOGS = List.of(
             "catalog", "facades", "roofs_and_floors", "supports_and_passages", "fortifications", "props",
-            "roof_architecture");
+            "roof_architecture", "vegetation", "relief_patterns");
     private final Map<Identifier, BuildingSample> builtIns;
 
     private SampleRegistry(Map<Identifier, BuildingSample> builtIns) {

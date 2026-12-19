@@ -11,12 +11,25 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FlowerBlock;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 final class BlockPickerOptions {
     static final String LABEL = "screen.build_samples.block_picker.";
 
-    enum Scope { THEME, WOOD, STONE, ROLE }
+    enum Scope {
+        THEME, WOOD, STONE, ROLE, LEAF, FLOWER;
+
+        static Scope forRole(String role) {
+            return switch (role) {
+                case "wood" -> WOOD;
+                case "leaf" -> LEAF;
+                case "flower" -> FLOWER;
+                default -> ROLE;
+            };
+        }
+    }
 
     record Entry(String value, String blockId, BlockPickerCategory category, Item item, Component label) {}
 
@@ -28,6 +41,8 @@ final class BlockPickerOptions {
             case WOOD -> Presets.WOOD;
             case STONE -> Presets.STONE;
             case ROLE -> RoleBlocks.ENTRIES;
+            case LEAF -> RoleBlocks.LEAVES;
+            case FLOWER -> RoleBlocks.FLOWERS;
         };
     }
 
@@ -60,6 +75,8 @@ final class BlockPickerOptions {
     }
 
     private static final class RoleBlocks {
+        static final List<Entry> LEAVES = foliage(LeavesBlock.class);
+        static final List<Entry> FLOWERS = foliage(FlowerBlock.class);
         static final List<Entry> ENTRIES = Stream.concat(
                 BuiltInRegistries.BLOCK.stream()
                         .filter(RoleBlocks::isExactTarget)
@@ -68,6 +85,14 @@ final class BlockPickerOptions {
                 Stream.concat(Presets.WOOD.stream(), Presets.STONE.stream())
                         .map(family -> new Entry(family.value(), family.blockId(), family.category(), family.item(),
                                 Component.translatable(LABEL + "family", family.label())))).toList();
+
+        private static List<Entry> foliage(Class<? extends Block> type) {
+            return BuiltInRegistries.BLOCK.stream().filter(type::isInstance).filter(RoleBlocks::isExactTarget)
+                    .map(block -> {
+                        String id = BuiltInRegistries.BLOCK.getKey(block).toString();
+                        return new Entry(id, id, BlockPickerCategory.FOLIAGE, block.asItem(), block.getName());
+                    }).sorted(Comparator.comparing(Entry::blockId)).toList();
+        }
 
         private static boolean isExactTarget(Block block) {
             var state = block.defaultBlockState();
