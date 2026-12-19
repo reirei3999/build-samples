@@ -27,6 +27,9 @@ public final class SampleBrowserScreen extends Screen {
     private static final List<String> ROLE_FAMILY_OPTIONS = buildRoleFamilyOptions();
 
     private boolean captureTab;
+    private boolean favoritesOnly;
+    private BuildingSample inspectedSample;
+    private Button manageButton;
     private Category selectedCategory;
     private String searchQuery = "";
     private int scrollOffset;
@@ -138,13 +141,42 @@ public final class SampleBrowserScreen extends Screen {
     private void initBrowseTab(int margin, int startY, boolean compact) {
         var state = GhostPreviewState.get();
         var store = ClientSampleStore.get();
+        inspectedSample = state.selectedSample();
         int totalW = width - margin * 2;
         int panelGap = compact ? 6 : 10;
         insW = Math.min(224, Math.max(148, (int) (totalW * (compact ? 0.44 : 0.35))));
         int leftW = Math.max(110, totalW - insW - panelGap);
 
+        int toolbarHeight = 18;
+        int browseButtonW = (leftW - 4) / 2;
+        int inspectorButtonW = (insW - 4) / 2;
+        addRenderableWidget(Button.builder(Component.translatable(favoritesOnly
+                ? "screen.build_samples.favorites.on" : "screen.build_samples.favorites.off"), btn -> {
+            favoritesOnly = !favoritesOnly;
+            scrollOffset = 0;
+            rebuildWidgets();
+        }).bounds(margin, startY, browseButtonW, toolbarHeight).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.library.import"), btn -> {
+            ClientNetworkHandler.requestSchematicFiles();
+            minecraft.gui.setScreen(new SampleLibraryScreen(this, null));
+        }).bounds(margin + browseButtonW + 4, startY, leftW - browseButtonW - 4, toolbarHeight).build());
+
+        int toolbarX = margin + leftW + panelGap;
+        boolean pinned = inspectedSample != null && store.isFavorite(inspectedSample.id());
+        addRenderableWidget(Button.builder(Component.translatable(pinned
+                ? "screen.build_samples.favorites.unpin" : "screen.build_samples.favorites.pin"), btn -> {
+            store.toggleFavorite(inspectedSample.id());
+            rebuildWidgets();
+        }).bounds(toolbarX, startY, inspectorButtonW, toolbarHeight).build()).active = inspectedSample != null;
+        manageButton = addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.library.manage"), btn ->
+                        minecraft.gui.setScreen(new SampleLibraryScreen(this, inspectedSample.id())))
+                .bounds(toolbarX + inspectorButtonW + 4, startY, insW - inspectorButtonW - 4, toolbarHeight).build());
+        updateManageButton();
+
         // Category selector (12 categories + All): 2-row pills on wide screens, cycle bar on compact screens
-        int curLeftY = startY;
+        int panelY = startY + toolbarHeight + 4;
+        int curLeftY = panelY;
         if (leftW >= 260) {
             int cols = 7;
             int tabGap = 2;
@@ -168,7 +200,7 @@ public final class SampleBrowserScreen extends Screen {
         } else {
             int arrowW = 18;
             int labelW = Math.max(60, leftW - arrowW * 2 - 4);
-            int catCount = store.filter(selectedCategory, "").size();
+            int catCount = store.filter(selectedCategory, "", favoritesOnly).size();
             addRenderableWidget(Button.builder(Component.literal("<"), btn -> {
                 cycleCategory(-1);
                 rebuildWidgets();
@@ -208,7 +240,7 @@ public final class SampleBrowserScreen extends Screen {
 
         // Right inspector panel (strictly budgeted vertically so zero overlap at 341x256 and above)
         insX = margin + leftW + panelGap;
-        insY = startY;
+        insY = panelY;
         insH = Math.max(120, height - insY - margin);
 
         int pad = 5;
@@ -520,6 +552,22 @@ public final class SampleBrowserScreen extends Screen {
     }
 
     @Override
+    public void tick() {
+        if (!captureTab) {
+            var selected = GhostPreviewState.get().selectedSample();
+            if (inspectedSample != selected) {
+                rebuildWidgets();
+            }
+            updateManageButton();
+        }
+    }
+
+    private void updateManageButton() {
+        manageButton.active = inspectedSample != null && ClientNetworkHandler.canManageSamples()
+                && ClientSampleStore.get().isCustom(inspectedSample.id());
+    }
+
+    @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         graphics.fill(0, 0, width, height, 0xCC0B111C);
         graphics.fill(0, 0, width, topBarBottom, 0xEE111A2B);
@@ -536,7 +584,8 @@ public final class SampleBrowserScreen extends Screen {
 
     private void renderBrowsePanels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         var state = GhostPreviewState.get();
-        var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery);
+        var store = ClientSampleStore.get();
+        var filtered = store.filter(selectedCategory, searchQuery, favoritesOnly);
 
         // Left sample grid backdrop
         graphics.fill(gridX, gridY, gridX + gridW, gridY + gridH, 0xAA0E1624);
@@ -573,7 +622,8 @@ public final class SampleBrowserScreen extends Screen {
 
                 graphics.item(ClientSampleStore.iconFor(sample), cx + 5, cy + 12);
 
-                String name = truncate(prettyName(sample.id().getPath()), cardW - 28);
+                String name = truncate((store.isFavorite(sample.id()) ? "★ " : "")
+                        + prettyName(sample.id().getPath()), cardW - 28);
                 var dims = ClientSampleStore.dimensionsOf(sample);
                 String meta = categoryLabel(sample.category()).getString() + " | " + dims.label()
                         + " (" + sample.cells().size() + ")";
@@ -652,7 +702,7 @@ public final class SampleBrowserScreen extends Screen {
         if (!captureTab && event.button() == InputConstants.MOUSE_BUTTON_LEFT
                 && event.x() >= gridX && event.x() < gridX + gridW
                 && event.y() >= gridY && event.y() < gridY + gridH) {
-            var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery);
+            var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery, favoritesOnly);
             int cardW = (gridW - (gridCols + 1) * CARD_GAP) / gridCols;
             for (int i = 0; i < filtered.size(); i++) {
                 int row = i / gridCols;
@@ -704,7 +754,7 @@ public final class SampleBrowserScreen extends Screen {
         return font.plainSubstrByWidth(text, limit) + ellipsis;
     }
 
-    private static Component categoryLabel(Category cat) {
+    static Component categoryLabel(Category cat) {
         return cat == null
                 ? Component.translatable("category.build_samples.all")
                 : Component.translatable("category.build_samples." + cat.getSerializedName());
