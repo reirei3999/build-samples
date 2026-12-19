@@ -75,7 +75,7 @@ final class BlockPickerOptions {
             return null;
         }
         var block = item.getBlock();
-        if (!isExactTarget(block) || item != block.asItem() || !block.isEnabled(features)) {
+        if (item != block.asItem() || !block.isEnabled(features)) {
             return null;
         }
         String id = BuiltInRegistries.BLOCK.getKey(block).toString();
@@ -85,7 +85,7 @@ final class BlockPickerOptions {
                     .map(family -> entry(family, block, block.getName())).orElse(null);
             case STONE -> MaterialPresets.stoneFamilyOf(block)
                     .map(family -> entry(family, block, block.getName())).orElse(null);
-            case ROLE -> entry(id, block, block.getName());
+            case ROLE -> isExactTarget(block) ? entry(id, block, block.getName()) : null;
             case LEAF, FLOWER -> selected(scope, id);
         };
     }

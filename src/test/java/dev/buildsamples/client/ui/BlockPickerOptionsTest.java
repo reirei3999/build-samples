@@ -122,6 +122,17 @@ class BlockPickerOptionsTest {
     }
 
     @Test
+    void multipartWoodBlockCanSelectItsFamilyButNotAnExactReplacement() {
+        var door = stack(Items.SPRUCE_DOOR);
+        var features = FeatureFlags.DEFAULT_FLAGS;
+        var options = BlockPickerOptions.inventoryEntries(Scope.WOOD, List.of(door), features);
+        assertEquals(List.of("spruce"), options.stream().map(BlockPickerOptions.Entry::value).toList());
+        assertSame(Items.SPRUCE_DOOR, options.getFirst().item());
+        assertEquals(options.getFirst(), BlockPickerOptions.heldEntry(Scope.WOOD, door, ItemStack.EMPTY, features));
+        assertNull(BlockPickerOptions.heldEntry(Scope.ROLE, door, ItemStack.EMPTY, features));
+    }
+
+    @Test
     void heldBlockPrefersMainHandAndFallsBackToValidOffhand() {
         var features = FeatureFlags.DEFAULT_FLAGS;
         var main = stack(Items.STONE);
