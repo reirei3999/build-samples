@@ -26,6 +26,7 @@ public final class GhostPreviewRenderer {
     private static final int COLOR_PREVIEW_ACTIVE = 0xFF38D9FF;
     private static final int COLOR_PREVIEW_LOCKED = 0xFFFFC83D;
     private static final int COLOR_ORIGIN_MARKER = 0xFFFFFFFF;
+    private static final int COLOR_OVERLAP = 0xFFFF5252;
     private static final int COLOR_CAPTURE_BOX = 0xFF4ADE80;
     private static final int COLOR_CAPTURE_POS1 = 0xFF22D3EE;
 
@@ -69,16 +70,32 @@ public final class GhostPreviewRenderer {
         var snapshot = state.resolve(origin, mc.level.registryAccess());
         var blocks = snapshot.blocks();
         if (blocks.isEmpty()) {
+            state.setOverlapCount(0);
             return;
         }
 
         var modelSet = mc.getModelManager().getBlockStateModelSet();
         var random = RandomSource.create(42L);
         var partsBuffer = new ArrayList<BlockStateModelPart>(4);
-        int renderCount = Math.min(blocks.size(), MAX_RENDERED_BLOCKS);
-
-        for (int i = 0; i < renderCount; i++) {
-            var previewBlock = blocks.get(i);
+        var layerMode = state.layerMode();
+        int layerY = origin.getY() + state.layerY();
+        int overlapCount = 0;
+        int rendered = 0;
+        for (var previewBlock : blocks) {
+            var pos = previewBlock.pos();
+            boolean overlap = previewBlock.overwrites(mc.level.getBlockState(pos));
+            if (overlap) {
+                overlapCount++;
+            }
+            if (rendered >= MAX_RENDERED_BLOCKS || !layerMode.includes(pos.getY(), layerY)) {
+                continue;
+            }
+            rendered++;
+            if (overlap) {
+                submitBoxOutline(poseStack, collector, camPos, new AABB(
+                        pos.getX() - 0.03, pos.getY() - 0.03, pos.getZ() - 0.03,
+                        pos.getX() + 1.03, pos.getY() + 1.03, pos.getZ() + 1.03), COLOR_OVERLAP);
+            }
             BlockStateModel model = modelSet.get(previewBlock.state());
             partsBuffer.clear();
             random.setSeed(previewBlock.pos().asLong());
@@ -102,13 +119,16 @@ public final class GhostPreviewRenderer {
                     0);
             poseStack.popPose();
         }
+        state.setOverlapCount(overlapCount);
 
         var bounds = snapshot.bounds();
         if (bounds != null) {
             int outlineColor = state.isLocked() ? COLOR_PREVIEW_LOCKED : COLOR_PREVIEW_ACTIVE;
+            int minY = layerMode == PreviewLayerMode.SINGLE ? layerY : bounds.min().getY();
+            int maxY = layerMode == PreviewLayerMode.ALL ? bounds.max().getY() : layerY;
             AABB box = new AABB(
-                    bounds.min().getX() - 0.01, bounds.min().getY() - 0.01, bounds.min().getZ() - 0.01,
-                    bounds.max().getX() + 1.01, bounds.max().getY() + 1.01, bounds.max().getZ() + 1.01);
+                    bounds.min().getX() - 0.01, minY - 0.01, bounds.min().getZ() - 0.01,
+                    bounds.max().getX() + 1.01, maxY + 1.01, bounds.max().getZ() + 1.01);
             submitBoxOutline(poseStack, collector, camPos, box, outlineColor);
 
             AABB originBox = new AABB(
