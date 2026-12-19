@@ -16,6 +16,10 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 public final class BuildEdits {
+    private static final int BATCH_WRITE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
+            | Block.UPDATE_SUPPRESS_DROPS | Block.UPDATE_SKIP_ON_PLACE;
+    private static final int SHAPE_UPDATE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
+
     private BuildEdits() {}
 
     public static Edit place(ServerLevel level, BuildingSample sample, BlockPos origin, SampleTransform transform,
@@ -54,6 +58,7 @@ public final class BuildEdits {
         for (Target target : targets) {
             before.add(level.getBlockState(target.pos()));
         }
+        var written = new ArrayList<Change>();
         for (Target target : targets) {
             BlockPos pos = target.pos();
             BlockState state = target.state();
@@ -62,14 +67,25 @@ public final class BuildEdits {
                 var data = sampleId.isEmpty() && oldState.hasBlockEntity() && oldState.getBlock() != state.getBlock()
                         ? BlockEntityData.capture(level.getBlockEntity(pos), state, level.registryAccess())
                         : Optional.<BlockEntityData>empty();
-                int flags = Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS;
+                int flags = BATCH_WRITE_FLAGS;
                 if (data.isPresent()) {
                     flags |= Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
                 }
                 if (level.setBlock(pos, state, flags)) {
                     data.ifPresent(saved -> saved.restore(level.getBlockEntity(pos), level.registryAccess()));
+                    written.add(new Change(pos, oldState, state));
                 }
             }
+        }
+        for (Change change : written) {
+            BlockPos pos = change.pos();
+            var current = level.getBlockState(pos);
+            if (current == change.after()) {
+                current.onPlace(level, pos, change.before(), false);
+            }
+        }
+        for (Change change : written) {
+            finalizeBlock(level, change);
         }
         var changes = new ArrayList<Change>();
         for (int i = 0; i < targets.size(); i++) {
@@ -84,6 +100,15 @@ public final class BuildEdits {
             BuildEditEvents.AFTER_EDIT.invoker().afterEdit(level, edit);
         }
         return edit;
+    }
+
+    private static void finalizeBlock(ServerLevel level, Change change) {
+        BlockPos pos = change.pos();
+        level.updateNeighboursOnBlockSet(pos, change.before());
+        var state = level.getBlockState(pos);
+        change.before().updateIndirectNeighbourShapes(level, pos, SHAPE_UPDATE_FLAGS);
+        state.updateNeighbourShapes(level, pos, SHAPE_UPDATE_FLAGS);
+        state.updateIndirectNeighbourShapes(level, pos, SHAPE_UPDATE_FLAGS);
     }
 
     private record Target(BlockPos pos, BlockState state) {}
