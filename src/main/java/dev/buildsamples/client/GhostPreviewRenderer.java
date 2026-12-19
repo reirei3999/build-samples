@@ -28,7 +28,7 @@ public final class GhostPreviewRenderer {
     private static final int COLOR_ORIGIN_MARKER = 0xFFFFFFFF;
     private static final int COLOR_OVERLAP = 0xFFFF5252;
     private static final int COLOR_CAPTURE_BOX = 0xFF4ADE80;
-    private static final int COLOR_CAPTURE_POS1 = 0xFF22D3EE;
+    private static final int COLOR_CAPTURE_CORNER = 0xFF22D3EE;
 
     private GhostPreviewRenderer() {}
 
@@ -53,9 +53,7 @@ public final class GhostPreviewRenderer {
         if (state.isPreviewActive()) {
             renderGhostPreview(mc, state, camPos, poseStack, collector);
         }
-        if (state.capturePos1() != null) {
-            renderCaptureSelection(state, camPos, poseStack, collector);
-        }
+        renderCaptureSelection(state, camPos, poseStack, collector);
     }
 
     private static void renderGhostPreview(Minecraft mc, GhostPreviewState state, Vec3 camPos,
@@ -140,25 +138,23 @@ public final class GhostPreviewRenderer {
 
     private static void renderCaptureSelection(GhostPreviewState state, Vec3 camPos,
                                                PoseStack poseStack, SubmitNodeCollector collector) {
-        BlockPos p1 = state.capturePos1();
-        BlockPos p2 = state.capturePos2();
-        if (p2 == null) {
-            AABB single = new AABB(
-                    p1.getX() - 0.02, p1.getY() - 0.02, p1.getZ() - 0.02,
-                    p1.getX() + 1.02, p1.getY() + 1.02, p1.getZ() + 1.02);
-            submitBoxOutline(poseStack, collector, camPos, single, COLOR_CAPTURE_POS1);
-            return;
+        var selection = state.captureSelection();
+        if (selection != null) {
+            submitCaptureBox(poseStack, collector, camPos, selection.min(), selection.max(), COLOR_CAPTURE_BOX);
+        } else {
+            BlockPos corner = state.capturePos1() != null ? state.capturePos1() : state.capturePos2();
+            if (corner != null) {
+                submitCaptureBox(poseStack, collector, camPos, corner, corner, COLOR_CAPTURE_CORNER);
+            }
         }
-        int minX = Math.min(p1.getX(), p2.getX());
-        int minY = Math.min(p1.getY(), p2.getY());
-        int minZ = Math.min(p1.getZ(), p2.getZ());
-        int maxX = Math.max(p1.getX(), p2.getX());
-        int maxY = Math.max(p1.getY(), p2.getY());
-        int maxZ = Math.max(p1.getZ(), p2.getZ());
+    }
+
+    private static void submitCaptureBox(PoseStack poseStack, SubmitNodeCollector collector, Vec3 camPos,
+                                         BlockPos min, BlockPos max, int color) {
         AABB regionBox = new AABB(
-                minX - 0.02, minY - 0.02, minZ - 0.02,
-                maxX + 1.02, maxY + 1.02, maxZ + 1.02);
-        submitBoxOutline(poseStack, collector, camPos, regionBox, COLOR_CAPTURE_BOX);
+                min.getX() - 0.02, min.getY() - 0.02, min.getZ() - 0.02,
+                max.getX() + 1.02, max.getY() + 1.02, max.getZ() + 1.02);
+        submitBoxOutline(poseStack, collector, camPos, regionBox, color);
     }
 
     private static void submitBoxOutline(PoseStack poseStack, SubmitNodeCollector collector, Vec3 camPos,

@@ -26,13 +26,15 @@ All keybindings are customizable under **Controls → Build Samples**:
 | `Alt + Scroll` | Adjust air-placement distance (`3`–`32` blocks) |
 | `X` | Exit ghost preview mode |
 | `Z` / `Y` | Undo / Redo your last build edit |
-| `C` | Mark Pos 1 / Pos 2 in-world for custom sample capture |
+| `C` | Mark capture Pos 1 / Pos 2 at the aimed-at block (feet if nothing is hit) |
+| `-` / `=` | Shrink / expand the capture range by one block on the side you're looking toward |
 
 The HUD shows the layer mode and the selected Y relative to the sample origin. Slicing only changes what you see, not what is placed. Red outlines mark visible preview cells that would change existing non-air blocks; the HUD counts overlaps across the whole sample, including hidden layers.
 
 - **Import:** As a game master, put a `.schem` or `.schematic` file in the server's `config/build_samples/schematics/` folder (your local config in single-player). Open **Browse → Import**, select a file, choose its category and sample name, and click **Import**.
 - **Manage:** Select a captured or imported sample and click **Manage** to rename it or confirm deletion. Changes are saved in the current world and synced to connected clients. Built-in samples cannot be changed.
 - **Favorites:** Select any sample and click **Pin** or **Unpin**. Use **Favorites** at the top of the browser to show only pinned samples. Pins are saved by sample ID in your client config and are not shared with the server.
+- **Capture:** Aim at a block and press `C`, or open the **Capture** tab while aiming and use the Pos 1 / Pos 2 buttons. The green wireframe shows the selected region and the HUD shows its live X × Y × Z dimensions. **Look ±1** moves the face toward or away from your view direction, including up and down; the **X/Y/Z ±1** buttons adjust the positive face of the chosen axis. Each dimension stays at least one block wide.
 
 ## Commands
 

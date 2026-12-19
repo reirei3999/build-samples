@@ -87,19 +87,23 @@ public final class PreviewHudOverlay {
         }
 
         // Capture selection badge in top-right when Pos 1 or Pos 2 is set
-        if (state.capturePos1() != null) {
-            BlockPos p1 = state.capturePos1();
-            BlockPos p2 = state.capturePos2();
+        BlockPos p1 = state.capturePos1();
+        BlockPos p2 = state.capturePos2();
+        if (p1 != null || p2 != null) {
+            var selection = state.captureSelection();
             String title = Component.translatable("hud.build_samples.capture_selection").getString();
             String detail;
-            if (p2 == null) {
-                detail = "Pos1: " + p1.toShortString() + "  (Press C for Pos2)";
+            if (selection != null) {
+                title += "  |  " + selection.dimensions();
+                detail = p1.toShortString() + " -> " + p2.toShortString();
+            } else if (p1 != null) {
+                detail = Component.translatable("hud.build_samples.capture_first", p1.toShortString(),
+                        BuildSamplesClient.capturePositionKey()).getString();
             } else {
-                int w = Math.abs(p2.getX() - p1.getX()) + 1;
-                int h = Math.abs(p2.getY() - p1.getY()) + 1;
-                int l = Math.abs(p2.getZ() - p1.getZ()) + 1;
-                detail = p1.toShortString() + " -> " + p2.toShortString() + " (" + w + "x" + h + "x" + l + ")";
+                detail = Component.translatable("hud.build_samples.capture_second", p2.toShortString()).getString();
             }
+            title = truncate(font, title, screenWidth - 32);
+            detail = truncate(font, detail, screenWidth - 32);
             int boxW = Math.max(font.width(title), font.width(detail)) + 16;
             int x = screenWidth - boxW - 8;
             int y = 8;
