@@ -103,6 +103,26 @@ class HouseComposerTest {
     }
 
     @Test
+    void replacingTheCottageEastWindowsAnchorsTheProjectingBayFrame() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        var donor = Identifier.parse("build_samples:projecting_bay_window");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_east", donor))), byId::get);
+        var windows = mixed.cells().stream().filter(cell -> cell.part().equals("window_east"))
+                .collect(Collectors.toMap(Cell::offset, Cell::state));
+        for (int z : List.of(3, 7)) {
+            for (int y : List.of(2, 3)) {
+                var frame = windows.get(new BlockPos(11, y, z));
+                assertTrue(frame != null && frame.is(Blocks.STRIPPED_SPRUCE_LOG), "Missing frame at the wall plane");
+                assertTrue(windows.containsKey(new BlockPos(12, y, z)), "Missing support between wall and glazing");
+                var glass = windows.get(new BlockPos(13, y, z));
+                assertTrue(glass != null && glass.is(Blocks.GLASS_PANE), "Missing projecting glazing");
+            }
+        }
+    }
+
+    @Test
     void swappingTheWorkshopEastWallKeepsTheNorthWallIntact() {
         var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
                 .collect(Collectors.toMap(BuildingSample::id, s -> s));

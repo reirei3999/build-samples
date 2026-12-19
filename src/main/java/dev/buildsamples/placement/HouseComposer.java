@@ -241,13 +241,14 @@ public final class HouseComposer {
         boolean window = donor.category() == Category.WINDOW;
         var glazing = window ? facingDonor.stream().filter(cell -> cell.role().equals("window")).toList() : List.<Cell>of();
         var source = glazing.isEmpty() ? donorSurface : Bounds.of(glazing);
-        var pixels = new HashMap<PlanePoint, List<Cell>>();
+        var pixels = new LinkedHashMap<PlanePoint, List<Cell>>();
         for (Cell cell : facingDonor) {
             var pos = cell.offset();
             pixels.computeIfAbsent(new PlanePoint(pos.getX(), pos.getY()), ignored -> new ArrayList<>()).add(cell);
         }
         for (var section : window ? windowOpenings(normalized) : List.of(normalized)) {
-            fitFaceSection(result, part, section, outward, source, donorSurface.maxZ(), pixels);
+            fitFaceSection(result, part, section, outward, source, donorSurface.maxZ(), pixels,
+                    window && donorSurface.depth() > 1);
         }
     }
 
@@ -283,7 +284,7 @@ public final class HouseComposer {
 
     private static void fitFaceSection(LinkedHashMap<BlockPos, Cell> result, String part, List<Cell> target,
                                        SampleTransform outward, Bounds source, int donorBack,
-                                       HashMap<PlanePoint, List<Cell>> pixels) {
+                                       LinkedHashMap<PlanePoint, List<Cell>> pixels, boolean projectingWindow) {
         var dest = Bounds.of(target);
         var surface = new LinkedHashMap<PlanePoint, Integer>();
         for (Cell cell : target) {
@@ -301,6 +302,23 @@ public final class HouseComposer {
                     add(result, part, outward.offset(fitted), transform(cell, outward));
                 }
             }
+        }
+        if (projectingWindow && (dest.width() < source.width() || dest.height() < source.height())) {
+            // Keep depth layers skipped by downsampling, without replacing glazing already fitted above.
+            pixels.values().stream().flatMap(List::stream).forEach(cell -> {
+                var pos = cell.offset();
+                if (pos.getX() < source.minX() || pos.getX() > source.maxX()
+                        || pos.getY() < source.minY() || pos.getY() > source.maxY()) {
+                    return;
+                }
+                int x = scale(pos.getX(), source.minX(), source.width(), dest.minX(), dest.width());
+                int y = scale(pos.getY(), source.minY(), source.height(), dest.minY(), dest.height());
+                var anchor = surface.get(new PlanePoint(x, y));
+                if (anchor != null) {
+                    var fitted = new BlockPos(x, y, anchor + pos.getZ() - donorBack);
+                    add(result, part, outward.offset(fitted), transform(cell, outward));
+                }
+            });
         }
     }
 
