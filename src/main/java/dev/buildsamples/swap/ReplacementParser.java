@@ -45,8 +45,9 @@ public final class ReplacementParser {
         if (tokens == null || tokens.isEmpty()) {
             return List.of();
         }
+        boolean hasExplicitSeed = tokens.stream().anyMatch(t -> t != null && isSeedToken(t.strip()));
         var expanded = new ArrayList<String>(tokens.size());
-        expandPalettes(tokens, sample, paletteStore, new HashSet<>(), 0, expanded);
+        expandPalettes(tokens, sample, paletteStore, new HashSet<>(), 0, hasExplicitSeed, expanded);
         long seed = extractSeed(expanded);
 
         var rules = new ArrayList<Replacement>(expanded.size());
@@ -77,7 +78,7 @@ public final class ReplacementParser {
     }
 
     private static void expandPalettes(List<String> tokens, BuildingSample sample, MaterialPaletteStore paletteStore,
-                                       Set<String> visitedPalettes, int depth, List<String> out) {
+                                       Set<String> visitedPalettes, int depth, boolean suppressPaletteSeed, List<String> out) {
         if (depth > MAX_PALETTE_DEPTH) {
             throw new IllegalArgumentException("Material palette nesting exceeds maximum depth of " + MAX_PALETTE_DEPTH);
         }
@@ -86,6 +87,9 @@ public final class ReplacementParser {
                 continue;
             }
             String token = raw.strip();
+            if (depth > 0 && suppressPaletteSeed && isSeedToken(token)) {
+                continue;
+            }
             if (token.startsWith(PALETTE_PREFIX)) {
                 String paletteId = token.substring(PALETTE_PREFIX.length());
                 if (sample == null) {
@@ -97,7 +101,8 @@ public final class ReplacementParser {
                     throw new IllegalArgumentException("Cyclic palette reference: " + validId);
                 }
                 MaterialPalette palette = loadPalette(paletteStore, validId);
-                expandPalettes(palette.toRuleTokens(sample, null), sample, paletteStore, visitedPalettes, depth + 1, out);
+                expandPalettes(palette.toRuleTokens(sample, null), sample, paletteStore, visitedPalettes,
+                        depth + 1, suppressPaletteSeed, out);
                 visitedPalettes.remove(validId);
             } else {
                 if (out.size() >= MAX_EXPANDED_TOKENS) {
