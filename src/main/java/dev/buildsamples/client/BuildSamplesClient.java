@@ -3,6 +3,7 @@ package dev.buildsamples.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.buildsamples.client.ui.SampleBrowserScreen;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.event.client.player.ClientHotbarScrollEvents;
@@ -12,6 +13,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -95,6 +97,11 @@ public final class BuildSamplesClient implements ClientModInitializer {
 
     private static void registerClientEvents() {
         ClientTickEvents.END_CLIENT_TICK.register(BuildSamplesClient::onClientTick);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
+            if (mc.gui.screen() instanceof SampleBrowserScreen browser) {
+                browser.saveViewStateOnExit();
+            }
+        });
 
         ClientHotbarScrollEvents.ALLOW.register((inventory, currentSlot, targetSlot, deltaX, deltaY) -> {
             Minecraft mc = Minecraft.getInstance();
@@ -136,7 +143,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
         state.ensureCaptureDimension(mc.level.dimension());
 
         while (keyOpenBrowser.consumeClick()) {
-            mc.gui.setScreen(new SampleBrowserScreen(false));
+            mc.gui.setScreen(new SampleBrowserScreen());
         }
 
         while (keyUndo.consumeClick()) {
@@ -160,6 +167,9 @@ public final class BuildSamplesClient implements ClientModInitializer {
         }
 
         while (keyRotate.consumeClick()) {
+            if (state.placementMode() == GhostPreviewState.PlacementMode.SCATTER) {
+                continue;
+            }
             if (isShiftDown()) {
                 state.rotateCounterClockwise();
             } else {
@@ -170,6 +180,9 @@ public final class BuildSamplesClient implements ClientModInitializer {
         }
 
         while (keyMirror.consumeClick()) {
+            if (state.placementMode() == GhostPreviewState.PlacementMode.SCATTER) {
+                continue;
+            }
             state.cycleMirror();
             ClientSampleStore.get().showClientNotice(true,
                     "Mirror: " + GhostPreviewState.mirrorLabel(state.mirror()));
@@ -238,6 +251,18 @@ public final class BuildSamplesClient implements ClientModInitializer {
             return;
         }
         lastPlaceAtMs = now;
+        if (state.placementMode() != GhostPreviewState.PlacementMode.SINGLE) {
+            var payload = state.renderedPlacement(mc.level);
+            if (payload != null) {
+                ClientNetworkHandler.sendBatchPlacement(payload);
+            } else {
+                String error = state.batchError();
+                ClientSampleStore.get().showClientNotice(false, error == null
+                        ? Component.translatable("screen.build_samples.batch.not_ready").getString()
+                        : error);
+            }
+            return;
+        }
         BlockPos hitBlock = null;
         var hitFace = (net.minecraft.core.Direction) null;
         if (mc.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {

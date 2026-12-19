@@ -2,6 +2,7 @@ package dev.buildsamples.swap;
 
 import dev.buildsamples.api.BuildingSample;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.HolderLookup;
@@ -46,6 +47,50 @@ public final class ReplacementParser {
             }
         }
         return List.copyOf(rules);
+    }
+
+    public static List<Replacement> parseForScatter(List<String> tokens, BuildingSample sample,
+                                                    HolderLookup.Provider registries) {
+        var applicable = tokens.stream().filter(token -> {
+            String scope = scatterScope(token);
+            return scope == null || sample.cells().stream().anyMatch(cell -> scope.startsWith("part/")
+                    ? scope.substring("part/".length()).equals(cell.part()) : scope.equals(cell.role()));
+        }).toList();
+        return parse(applicable, sample, registries);
+    }
+
+    public static void validateScatterRoles(List<String> tokens, List<BuildingSample> candidates) {
+        var missing = new LinkedHashSet<String>();
+        for (String token : tokens) {
+            String scope = scatterScope(token);
+            if (scope != null) {
+                missing.add(scope);
+            }
+        }
+        if (missing.isEmpty()) {
+            return;
+        }
+        for (var sample : candidates) {
+            for (var cell : sample.cells()) {
+                missing.remove(cell.role());
+                if (!cell.part().isEmpty()) {
+                    missing.remove("part/" + cell.part());
+                }
+                if (missing.isEmpty()) {
+                    return;
+                }
+            }
+        }
+        throw new IllegalArgumentException("Unknown role for scatter group: @" + missing.getFirst());
+    }
+
+    private static String scatterScope(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String token = raw.strip();
+        int equals = token.indexOf('=');
+        return token.startsWith("@") && equals > 1 ? token.substring(1, equals) : null;
     }
 
     private static Replacement parseReplacement(HolderLookup.Provider registries, BuildingSample sample,

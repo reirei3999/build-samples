@@ -1,15 +1,28 @@
 package dev.buildsamples.client;
 
 import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
+import dev.buildsamples.placement.BatchPlacement;
+import dev.buildsamples.placement.GroundSurface;
 import dev.buildsamples.placement.HouseComposer.Draft;
+import dev.buildsamples.placement.PlacementInstance;
+import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.SampleTransform;
+import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Mirror;
@@ -18,6 +31,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 public final class GhostPreviewState {
+    public enum PlacementMode { SINGLE, LINE, PLANE, SCATTER }
+
+    public enum ScatterGroup { SELECTED, CATEGORY, KEYWORD, FAVORITES }
+
     public static final double MIN_DISTANCE = 3.0;
     public static final double MAX_DISTANCE = 32.0;
     private static final int[] GRID_SNAPS = {1, 2, 4, 8};
@@ -40,6 +57,19 @@ public final class GhostPreviewState {
     private int maxLayerY;
     private int overlapCount;
     private final MaterialOverrideConfig materials = new MaterialOverrideConfig();
+    private PlacementMode placementMode = PlacementMode.SINGLE;
+    private RepeatPlacement.Settings repeatSettings = new RepeatPlacement.Settings(Direction.EAST, 5, 1, 0, 0);
+    private ScatterPlacement.Settings scatterSettings = new ScatterPlacement.Settings(10, 8, 3, true, false, true, 0);
+    private ScatterGroup scatterGroup = ScatterGroup.SELECTED;
+    private String scatterKeyword = "";
+    private List<BuildingSample> scatterCandidates = List.of();
+    private BatchPreview cachedBatch;
+    private List<PlacementInstance> cachedInstances = List.of();
+    private String batchError;
+    private CustomPacketPayload renderedPlacement;
+    private Level renderedLevel;
+    private BlockPos renderedOrigin;
+    private long renderedTerrainTick;
 
     private BlockPos capturePos1;
     private BlockPos capturePos2;
@@ -54,7 +84,7 @@ public final class GhostPreviewState {
     private List<PreviewBlock> cachedBlocks = List.of();
     private Bounds cachedBounds;
 
-    private GhostPreviewState() {}
+    GhostPreviewState() {}
 
     public static GhostPreviewState get() {
         return INSTANCE;
@@ -75,6 +105,8 @@ public final class GhostPreviewState {
     public void selectComposition(BuildingSample sample, Draft draft, boolean activatePreview) {
         this.composition = draft;
         this.selectedSample = sample;
+        this.placementMode = PlacementMode.SINGLE;
+        this.scatterCandidates = List.of();
         this.lockedOrigin = null;
         updateLayerRange();
         layerY = minLayerY;
@@ -107,6 +139,72 @@ public final class GhostPreviewState {
     public void cancelPreview() {
         this.previewActive = false;
         this.lockedOrigin = null;
+        invalidateCache();
+    }
+
+    public PlacementMode placementMode() {
+        return placementMode;
+    }
+
+    public RepeatPlacement.Settings repeatSettings() {
+        return repeatSettings;
+    }
+
+    public ScatterPlacement.Settings scatterSettings() {
+        return scatterSettings;
+    }
+
+    public ScatterGroup scatterGroup() {
+        return scatterGroup;
+    }
+
+    public String scatterKeyword() {
+        return scatterKeyword;
+    }
+
+    public void startSingle() {
+        placementMode = PlacementMode.SINGLE;
+        updateLayerRange();
+        invalidateCache();
+        setPreviewActive(true);
+    }
+
+    public void startRepeat(PlacementMode mode, RepeatPlacement.Settings settings) {
+        if (mode != PlacementMode.LINE && mode != PlacementMode.PLANE) {
+            throw new IllegalArgumentException("Expected Line or Plane");
+        }
+        placementMode = mode;
+        repeatSettings = settings;
+        beginBatch();
+    }
+
+    public void startScatter(ScatterGroup group, String keyword, List<BuildingSample> candidates,
+                             ScatterPlacement.Settings settings) {
+        placementMode = PlacementMode.SCATTER;
+        scatterGroup = group;
+        scatterKeyword = keyword;
+        scatterCandidates = List.copyOf(candidates);
+        scatterSettings = settings;
+        beginBatch();
+    }
+
+    private void beginBatch() {
+        lockedOrigin = null;
+        updateLayerRange();
+        layerY = minLayerY;
+        invalidateCache();
+        setPreviewActive(true);
+    }
+
+    void refreshScatterCandidates(List<BuildingSample> samples) {
+        if (placementMode != PlacementMode.SCATTER) {
+            return;
+        }
+        var byId = new HashMap<Identifier, BuildingSample>();
+        samples.forEach(sample -> byId.put(sample.id(), sample));
+        var updated = scatterCandidates.stream().map(sample -> byId.get(sample.id())).toList();
+        scatterCandidates = updated.stream().anyMatch(sample -> sample == null) ? List.of() : updated;
+        invalidateCache();
     }
 
     public Rotation rotation() {
@@ -367,11 +465,87 @@ public final class GhostPreviewState {
         return new PreviewSnapshot(cachedBlocks, cachedBounds);
     }
 
+    BatchPreview resolveBatch(BlockPos origin, HolderLookup.Provider registries,
+                              Function<BlockPos, OptionalInt> surfaceY) {
+        var instances = switch (placementMode) {
+            case SINGLE -> throw new IllegalStateException("Not a batch preview");
+            case LINE, PLANE -> RepeatPlacement.plan(selectedSample, origin, transform(), repeatSettings);
+            case SCATTER -> ScatterPlacement.plan(scatterCandidates, origin, scatterSettings, surfaceY);
+        };
+        if (cachedBatch != null && cachedBatch.origin().equals(origin) && cachedInstances.equals(instances)) {
+            return cachedBatch;
+        }
+        var ruleTokens = materials.buildGroupRuleTokens(instances.stream().map(PlacementInstance::sample).distinct().toList());
+        if (ruleTokens.size() > 64) {
+            throw new IllegalArgumentException("Batch placement supports up to 64 replacement rules");
+        }
+        var layout = BatchPlacement.layout(instances, BuildingSample.MAX_CELLS, sample -> placementMode == PlacementMode.SCATTER
+                ? ReplacementParser.parseForScatter(ruleTokens, sample, registries)
+                : ReplacementParser.parse(ruleTokens, sample, registries));
+        var blocks = layout.blocks().entrySet().stream()
+                .map(entry -> new PreviewBlock(entry.getKey(), entry.getValue())).toList();
+        var min = new BlockPos.MutableBlockPos().set(blocks.getFirst().pos());
+        var max = new BlockPos.MutableBlockPos().set(min);
+        for (var block : blocks) {
+            var pos = block.pos();
+            min.set(Math.min(min.getX(), pos.getX()), Math.min(min.getY(), pos.getY()), Math.min(min.getZ(), pos.getZ()));
+            max.set(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()), Math.max(max.getZ(), pos.getZ()));
+        }
+        minLayerY = min.getY() - origin.getY();
+        maxLayerY = max.getY() - origin.getY();
+        layerY = Math.clamp(layerY, minLayerY, maxLayerY);
+        var snapshot = new PreviewSnapshot(blocks, new Bounds(min.immutable(), max.immutable()));
+        var anchors = instances.stream().map(PlacementInstance::origin).toList();
+        CustomPacketPayload payload = placementMode == PlacementMode.SCATTER
+                ? new ScatterPlacePayload(scatterCandidates.stream().map(BuildingSample::id).toList(), origin,
+                        scatterSettings, scatterSettings.groundSnap() ? anchors.stream().map(BlockPos::getY).toList()
+                                : List.of(), ruleTokens)
+                : new RepeatPlacePayload(selectedSample.id(), origin, transform(), repeatSettings, ruleTokens);
+        cachedInstances = instances;
+        cachedBatch = new BatchPreview(origin.immutable(), snapshot, anchors, layout.overlaps(), payload);
+        return cachedBatch;
+    }
+
+    BatchPreview resolveBatchForRender(BlockPos origin, Level level) {
+        boolean followsGround = placementMode == PlacementMode.SCATTER && scatterSettings.groundSnap();
+        long terrainTick = followsGround ? level.getGameTime() : 0;
+        if (level == renderedLevel && origin.equals(renderedOrigin) && terrainTick == renderedTerrainTick) {
+            return renderedPlacement == null ? null : cachedBatch;
+        }
+        renderedLevel = level;
+        renderedOrigin = origin;
+        renderedTerrainTick = terrainTick;
+        renderedPlacement = null;
+        batchError = null;
+        try {
+            var batch = resolveBatch(origin, level.registryAccess(), pos -> GroundSurface.find(level, pos));
+            renderedPlacement = batch.payload();
+            return batch;
+        } catch (IllegalArgumentException e) {
+            batchError = e.getMessage();
+            return null;
+        }
+    }
+
+    String batchError() {
+        return batchError;
+    }
+
+    CustomPacketPayload renderedPlacement(Level level) {
+        return renderedLevel == level ? renderedPlacement : null;
+    }
+
     public void invalidateCache() {
         cachedSample = null;
         cachedOrigin = null;
         cachedBlocks = List.of();
         cachedBounds = null;
+        cachedBatch = null;
+        cachedInstances = List.of();
+        batchError = null;
+        renderedPlacement = null;
+        renderedLevel = null;
+        renderedOrigin = null;
         overlapCount = 0;
     }
 
@@ -408,4 +582,7 @@ public final class GhostPreviewState {
     public record Bounds(BlockPos min, BlockPos max) {}
 
     public record PreviewSnapshot(List<PreviewBlock> blocks, Bounds bounds) {}
+
+    record BatchPreview(BlockPos origin, PreviewSnapshot snapshot, List<BlockPos> anchors, Set<BlockPos> overlaps,
+                        CustomPacketPayload payload) {}
 }

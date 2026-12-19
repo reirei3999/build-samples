@@ -23,6 +23,7 @@ public final class ClientSampleStore {
     private static final ClientSampleStore INSTANCE = new ClientSampleStore();
 
     private List<BuildingSample> samples = sortedBuiltIns();
+    private boolean receivedServerSamples;
     private Set<Identifier> customIds = Set.of();
     private SchematicFilesPayload schematicFiles;
     private final SampleFavorites favorites = new SampleFavorites(
@@ -43,12 +44,14 @@ public final class ClientSampleStore {
         this.samples = synced.stream()
                 .sorted(Comparator.comparing(BuildingSample::id))
                 .toList();
+        this.receivedServerSamples = true;
         this.undoCount = Math.max(0, undo);
         this.redoCount = Math.max(0, redo);
     }
 
     public synchronized void resetToBuiltIns() {
         this.samples = sortedBuiltIns();
+        this.receivedServerSamples = false;
         this.customIds = Set.of();
         this.schematicFiles = null;
         this.undoCount = 0;
@@ -75,6 +78,10 @@ public final class ClientSampleStore {
 
     public synchronized List<BuildingSample> all() {
         return samples;
+    }
+
+    public synchronized boolean hasReceivedServerSamples() {
+        return receivedServerSamples;
     }
 
     public synchronized List<BuildingSample> filter(Category category, String search, boolean favoritesOnly) {

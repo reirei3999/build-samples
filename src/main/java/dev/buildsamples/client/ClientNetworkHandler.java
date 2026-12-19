@@ -2,6 +2,7 @@ package dev.buildsamples.client;
 
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.client.ui.SampleBrowserScreen;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
@@ -31,12 +32,18 @@ import net.minecraft.world.level.block.Rotation;
 public final class ClientNetworkHandler {
     private ClientNetworkHandler() {}
 
+    public static boolean isAwaitingSampleSync() {
+        return ClientPlayNetworking.canSend(RequestSyncPayload.TYPE)
+                && !ClientSampleStore.get().hasReceivedServerSamples();
+    }
+
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(SyncSamplesPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> {
                     var store = ClientSampleStore.get();
                     store.updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
                     var state = GhostPreviewState.get();
+                    state.refreshScatterCandidates(payload.samples());
                     var draft = state.composition();
                     if (draft != null) {
                         var base = store.find(draft.base());
@@ -75,11 +82,23 @@ public final class ClientNetworkHandler {
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
                 client.execute(() -> {
+                    if (client.gui.screen() instanceof SampleBrowserScreen browser) {
+                        browser.saveViewStateOnExit();
+                    }
                     ClientSampleStore.get().resetToBuiltIns();
                     GhostPreviewState.get().cancelPreview();
                     GhostPreviewState.get().selectSample(null, false);
                     GhostPreviewState.get().clearCaptureSelection();
                 }));
+    }
+
+    public static void sendBatchPlacement(CustomPacketPayload payload) {
+        if (ClientPlayNetworking.canSend(payload.type())) {
+            ClientPlayNetworking.send(payload);
+        } else {
+            ClientSampleStore.get().showClientNotice(false, Component
+                    .translatable("screen.build_samples.batch.unsupported").getString());
+        }
     }
 
     public static void sendPlace(BuildingSample sample, Draft draft, BlockPos origin, Rotation rotation, Mirror mirror,

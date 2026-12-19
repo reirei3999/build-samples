@@ -5,10 +5,14 @@ import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.HouseComposer.Selection;
+import dev.buildsamples.placement.RepeatPlacement;
+import dev.buildsamples.placement.SampleTransform;
+import dev.buildsamples.placement.ScatterPlacement;
 import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -42,6 +46,10 @@ public final class BuildSamplesPayloads {
                 PlaceSamplePayload.TYPE, PlaceSamplePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 CompositionPayload.TYPE, CompositionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                RepeatPlacePayload.TYPE, RepeatPlacePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                ScatterPlacePayload.TYPE, ScatterPlacePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 CaptureSamplePayload.TYPE, CaptureSamplePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
@@ -169,6 +177,82 @@ public final class BuildSamplesPayloads {
 
         public Draft draft() {
             return new Draft(placement.sampleId(), selections);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record RepeatPlacePayload(Identifier sampleId, BlockPos origin, SampleTransform transform,
+                                     RepeatPlacement.Settings settings, List<String> rules)
+            implements CustomPacketPayload {
+        public static final Type<RepeatPlacePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "repeat_place"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, SampleTransform> TRANSFORM_CODEC =
+                StreamCodec.composite(ROTATION_CODEC, SampleTransform::rotation, MIRROR_CODEC,
+                        SampleTransform::mirror, SampleTransform::new);
+        private static final StreamCodec<RegistryFriendlyByteBuf, Direction> DIRECTION_CODEC =
+                ByteBufCodecs.VAR_INT.map(Direction::from3DDataValue, Direction::get3DDataValue).cast();
+        private static final StreamCodec<RegistryFriendlyByteBuf, RepeatPlacement.Settings> SETTINGS_CODEC =
+                StreamCodec.composite(
+                        DIRECTION_CODEC, RepeatPlacement.Settings::direction,
+                        ByteBufCodecs.VAR_INT, RepeatPlacement.Settings::countX,
+                        ByteBufCodecs.VAR_INT, RepeatPlacement.Settings::countZ,
+                        ByteBufCodecs.VAR_INT, RepeatPlacement.Settings::strideX,
+                        ByteBufCodecs.VAR_INT, RepeatPlacement.Settings::strideZ,
+                        RepeatPlacement.Settings::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, RepeatPlacePayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        Identifier.STREAM_CODEC, RepeatPlacePayload::sampleId,
+                        BlockPos.STREAM_CODEC, RepeatPlacePayload::origin,
+                        TRANSFORM_CODEC, RepeatPlacePayload::transform,
+                        SETTINGS_CODEC, RepeatPlacePayload::settings,
+                        ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(64)), RepeatPlacePayload::rules,
+                        RepeatPlacePayload::new);
+
+        public RepeatPlacePayload {
+            origin = origin.immutable();
+            rules = List.copyOf(rules);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ScatterPlacePayload(List<Identifier> sampleIds, BlockPos center, ScatterPlacement.Settings settings,
+                                      List<Integer> previewHeights, List<String> rules) implements CustomPacketPayload {
+        public static final Type<ScatterPlacePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "scatter_place"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, ScatterPlacement.Settings> SETTINGS_CODEC =
+                StreamCodec.composite(
+                        ByteBufCodecs.VAR_INT, ScatterPlacement.Settings::radius,
+                        ByteBufCodecs.VAR_INT, ScatterPlacement.Settings::count,
+                        ByteBufCodecs.VAR_INT, ScatterPlacement.Settings::minSpacing,
+                        ByteBufCodecs.BOOL, ScatterPlacement.Settings::randomRotation,
+                        ByteBufCodecs.BOOL, ScatterPlacement.Settings::allowMirror,
+                        ByteBufCodecs.BOOL, ScatterPlacement.Settings::groundSnap,
+                        ByteBufCodecs.LONG, ScatterPlacement.Settings::seed,
+                        ScatterPlacement.Settings::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, ScatterPlacePayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        Identifier.STREAM_CODEC.apply(ByteBufCodecs.list(ScatterPlacement.MAX_CANDIDATES)),
+                        ScatterPlacePayload::sampleIds,
+                        BlockPos.STREAM_CODEC, ScatterPlacePayload::center,
+                        SETTINGS_CODEC, ScatterPlacePayload::settings,
+                        ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(ScatterPlacement.MAX_INSTANCES)),
+                        ScatterPlacePayload::previewHeights,
+                        ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(64)), ScatterPlacePayload::rules,
+                        ScatterPlacePayload::new);
+
+        public ScatterPlacePayload {
+            sampleIds = List.copyOf(sampleIds);
+            center = center.immutable();
+            previewHeights = List.copyOf(previewHeights);
+            rules = List.copyOf(rules);
         }
 
         @Override
