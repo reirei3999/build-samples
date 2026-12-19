@@ -17,6 +17,8 @@ import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.ReplacementParser;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -85,6 +87,19 @@ class HouseComposerTest {
                 .allMatch(cell -> cell.state().is(Blocks.STONE_BRICKS) || cell.state().is(Blocks.MOSSY_STONE_BRICKS)));
         var serialized = BuildingSample.CODEC.encodeStart(JsonOps.INSTANCE, saved).getOrThrow();
         assertEquals(saved, BuildingSample.CODEC.parse(JsonOps.INSTANCE, serialized).getOrThrow());
+    }
+
+    @Test
+    void replacingTheCottageEastWindowsKeepsGlassInBothOpenings() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        var donor = Identifier.parse("build_samples:framed_window");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_east", donor))), byId::get);
+        var glass = mixed.cells().stream().filter(cell -> cell.part().equals("window_east")
+                && cell.state().is(Blocks.GLASS)).map(Cell::offset).collect(Collectors.toSet());
+        assertEquals(Set.of(new BlockPos(11, 2, 3), new BlockPos(11, 3, 3),
+                new BlockPos(11, 2, 7), new BlockPos(11, 3, 7)), glass);
     }
 
     @Test

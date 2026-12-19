@@ -4,6 +4,7 @@ import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.api.BuildingSample.Cell;
 import dev.buildsamples.swap.Replacement;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -221,20 +222,61 @@ public final class HouseComposer {
         };
         var inward = new SampleTransform(inverse, Mirror.NONE);
         var normalized = target.stream().map(cell -> transform(cell, inward)).toList();
-        var dest = Bounds.of(normalized);
         var donorBounds = Bounds.of(donor.cells());
         var facingDonor = donorBounds.depth() > donorBounds.width()
                 ? donor.cells().stream().map(cell -> transform(cell,
                         new SampleTransform(Rotation.COUNTERCLOCKWISE_90, Mirror.NONE))).toList()
                 : donor.cells();
-        var source = Bounds.of(facingDonor);
+        var donorSurface = Bounds.of(facingDonor);
+        boolean window = donor.category() == Category.WINDOW;
+        var glazing = window ? facingDonor.stream().filter(cell -> cell.role().equals("window")).toList() : List.<Cell>of();
+        var source = glazing.isEmpty() ? donorSurface : Bounds.of(glazing);
         var pixels = new HashMap<PlanePoint, List<Cell>>();
         for (Cell cell : facingDonor) {
             var pos = cell.offset();
             pixels.computeIfAbsent(new PlanePoint(pos.getX(), pos.getY()), ignored -> new ArrayList<>()).add(cell);
         }
+        for (var section : window ? windowOpenings(normalized) : List.of(normalized)) {
+            fitFaceSection(result, part, section, outward, source, donorSurface.maxZ(), pixels);
+        }
+    }
+
+    private static List<List<Cell>> windowOpenings(List<Cell> target) {
+        var remaining = new LinkedHashMap<PlanePoint, List<Cell>>();
+        for (Cell cell : target) {
+            var pos = cell.offset();
+            remaining.computeIfAbsent(new PlanePoint(pos.getX(), pos.getY()), ignored -> new ArrayList<>()).add(cell);
+        }
+        var openings = new ArrayList<List<Cell>>();
+        while (!remaining.isEmpty()) {
+            var first = remaining.firstEntry().getKey();
+            var opening = new ArrayList<>(remaining.remove(first));
+            var frontier = new ArrayDeque<PlanePoint>();
+            frontier.add(first);
+            while (!frontier.isEmpty()) {
+                var point = frontier.removeFirst();
+                int x = point.first();
+                int y = point.second();
+                for (var neighbor : List.of(new PlanePoint(x - 1, y), new PlanePoint(x + 1, y),
+                        new PlanePoint(x, y - 1), new PlanePoint(x, y + 1))) {
+                    var cells = remaining.remove(neighbor);
+                    if (cells != null) {
+                        opening.addAll(cells);
+                        frontier.add(neighbor);
+                    }
+                }
+            }
+            openings.add(opening);
+        }
+        return openings;
+    }
+
+    private static void fitFaceSection(LinkedHashMap<BlockPos, Cell> result, String part, List<Cell> target,
+                                       SampleTransform outward, Bounds source, int donorBack,
+                                       HashMap<PlanePoint, List<Cell>> pixels) {
+        var dest = Bounds.of(target);
         var surface = new LinkedHashMap<PlanePoint, Integer>();
-        for (Cell cell : normalized) {
+        for (Cell cell : target) {
             var pos = cell.offset();
             surface.merge(new PlanePoint(pos.getX(), pos.getY()), pos.getZ(), Math::min);
         }
@@ -245,7 +287,7 @@ public final class HouseComposer {
                     scale(y, dest.minY(), dest.height(), source.minY(), source.height())));
             if (pixel != null) {
                 for (Cell cell : pixel) {
-                    var fitted = new BlockPos(x, y, entry.getValue() + cell.offset().getZ() - source.maxZ());
+                    var fitted = new BlockPos(x, y, entry.getValue() + cell.offset().getZ() - donorBack);
                     add(result, part, outward.offset(fitted), transform(cell, outward));
                 }
             }
