@@ -136,6 +136,45 @@ class HouseComposerTest {
     }
 
     @Test
+    void deepWindowDonorPrefersGlassToMoreNumerousWindowRoleFrameBlocks() {
+        var opening = new BlockPos(4, 2, 0);
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
+        var frame = List.of(
+                new Cell(new BlockPos(0, 0, 1), Blocks.IRON_BARS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(1, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(2, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"));
+        for (var glass : List.of(Blocks.GLASS, Blocks.GLASS_PANE, Blocks.STAINED_GLASS.blue(),
+                Blocks.STAINED_GLASS_PANE.blue(), Blocks.TINTED_GLASS)) {
+            var donor = new BuildingSample(id("deep_window"), Category.WINDOW, List.of(
+                    new Cell(new BlockPos(1, 0, 0), glass.defaultBlockState(), "window"),
+                    frame.get(0), frame.get(1), frame.get(2)));
+            var samples = Map.of(base.id(), base, donor.id(), donor);
+            var composed = HouseComposer.compose(
+                    new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+            assertEquals(List.of(new Cell(opening, glass.defaultBlockState(), "window", "window_north")),
+                    composed.cells());
+        }
+    }
+
+    @Test
+    void glasslessWindowDonorUsesTheLayerWithTheMostBlocks() {
+        var opening = new BlockPos(4, 2, 0);
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
+        var donor = new BuildingSample(id("deep_window"), Category.WINDOW, List.of(
+                new Cell(new BlockPos(0, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 0), Blocks.IRON_BARS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(2, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window")));
+        var samples = Map.of(base.id(), base, donor.id(), donor);
+        var composed = HouseComposer.compose(
+                new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+        assertEquals(List.of(new Cell(opening, Blocks.IRON_BARS.defaultBlockState(), "window", "window_north")),
+                composed.cells());
+    }
+
+    @Test
     void swappingTheWorkshopEastWallKeepsTheNorthWallIntact() {
         var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
                 .collect(Collectors.toMap(BuildingSample::id, s -> s));

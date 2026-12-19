@@ -12,8 +12,11 @@ import java.util.List;
 import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.StainedGlassBlock;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
 
 public final class HouseComposer {
     public static final int MAX_SELECTIONS = 24;
@@ -240,7 +243,10 @@ public final class HouseComposer {
         boolean window = donor.category() == Category.WINDOW;
         var donorCells = window ? windowSlice(facingDonor) : facingDonor;
         var donorSurface = Bounds.of(donorCells);
-        var glazing = window ? donorCells.stream().filter(cell -> cell.role().equals("window")).toList() : List.<Cell>of();
+        var glazing = window ? donorCells.stream().filter(HouseComposer::isGlazing).toList() : List.<Cell>of();
+        if (window && glazing.isEmpty()) {
+            glazing = donorCells.stream().filter(cell -> cell.role().equals("window")).toList();
+        }
         var source = glazing.isEmpty() ? donorSurface : Bounds.of(glazing);
         var pixels = new HashMap<PlanePoint, List<Cell>>();
         for (Cell cell : donorCells) {
@@ -253,23 +259,32 @@ public final class HouseComposer {
     }
 
     private static List<Cell> windowSlice(List<Cell> donor) {
+        var cellsByDepth = new HashMap<Integer, Integer>();
         var glazingByDepth = new HashMap<Integer, Integer>();
-        int back = Bounds.of(donor).maxZ();
         for (Cell cell : donor) {
-            if (cell.role().equals("window")) {
-                glazingByDepth.merge(cell.offset().getZ(), 1, Integer::sum);
+            int depth = cell.offset().getZ();
+            cellsByDepth.merge(depth, 1, Integer::sum);
+            if (isGlazing(cell)) {
+                glazingByDepth.merge(depth, 1, Integer::sum);
             }
         }
-        int depth = back;
-        int mostGlazing = 0;
-        for (var layer : glazingByDepth.entrySet()) {
-            if (layer.getValue() > mostGlazing || layer.getValue() == mostGlazing && layer.getKey() > depth) {
+        var counts = glazingByDepth.isEmpty() ? cellsByDepth : glazingByDepth;
+        int depth = 0;
+        int mostBlocks = 0;
+        for (var layer : counts.entrySet()) {
+            if (layer.getValue() > mostBlocks || layer.getValue() == mostBlocks && layer.getKey() > depth) {
                 depth = layer.getKey();
-                mostGlazing = layer.getValue();
+                mostBlocks = layer.getValue();
             }
         }
         int sliceDepth = depth;
         return donor.stream().filter(cell -> cell.offset().getZ() == sliceDepth).toList();
+    }
+
+    private static boolean isGlazing(Cell cell) {
+        var block = cell.state().getBlock();
+        return block == Blocks.GLASS || block == Blocks.GLASS_PANE || block == Blocks.TINTED_GLASS
+                || block instanceof StainedGlassBlock || block instanceof StainedGlassPaneBlock;
     }
 
     private static List<List<Cell>> windowOpenings(List<Cell> target) {
