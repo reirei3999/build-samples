@@ -15,6 +15,7 @@ import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.MaterialPaletteStore;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
@@ -125,6 +126,30 @@ class GhostPreviewAndMaterialTest {
                 assertSame(Blocks.STONE_BRICKS, replaced.getBlock());
             }
         }
+    }
+
+    @Test
+    void roofFamilyStepsKeepExactOverridesThroughPaletteRoundTrip() {
+        var cell = new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_STAIRS.defaultBlockState(), "roof");
+        var sample = new BuildingSample(Identifier.parse("build_samples:roof_override"), BuildingSample.Category.ROOF,
+                List.of(cell));
+        var config = new MaterialOverrideConfig();
+        config.setRoofFamily("spruce");
+        config.setRoleTarget("roof", "minecraft:iron_block");
+        config.setRoofFamily("dark_oak");
+
+        var palette = config.toPalette("roof_override", "Roof Override");
+        var saved = MaterialPaletteStore.fromJson(MaterialPaletteStore.toJson(palette), palette.id());
+        var loaded = new MaterialOverrideConfig();
+        loaded.applyPalette(saved);
+        for (var tokens : List.of(config.buildRuleTokens(sample), saved.toRuleTokens(sample, null),
+                loaded.buildRuleTokens(sample))) {
+            assertSame(Blocks.IRON_BLOCK, Replacement.apply(ReplacementParser.parse(tokens, sample, null), cell).getBlock());
+        }
+        loaded.setRoleTarget("roof", null);
+        assertEquals("dark_oak", loaded.roofFamily());
+        var rules = ReplacementParser.parse(loaded.buildRuleTokens(sample), sample, null);
+        assertSame(Blocks.DARK_OAK_STAIRS, Replacement.apply(rules, cell).getBlock());
     }
 
     @Test

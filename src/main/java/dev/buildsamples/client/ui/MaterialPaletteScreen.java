@@ -41,6 +41,7 @@ final class MaterialPaletteScreen extends Screen {
     private String draftStone;
     private String draftWall;
     private String draftRoof;
+    private String draftRoofFamily;
     private String draftFrame;
     private String draftTrim;
     private String draftFloor;
@@ -201,7 +202,11 @@ final class MaterialPaletteScreen extends Screen {
 
         // Row 1: Wall | Roof
         addCycleButton(x, y, halfW, rowH, "Wall", draftWall, STRUCTURE_OPTIONS, val -> draftWall = val);
-        addCycleButton(x + halfW + 4, y, panelWidth - halfW - 4, rowH, "Roof", draftRoof, STRUCTURE_OPTIONS, val -> draftRoof = val);
+        addCycleButton(x + halfW + 4, y, panelWidth - halfW - 4, rowH, "Roof",
+                draftRoof == null ? draftRoofFamily : draftRoof, STRUCTURE_OPTIONS, val -> {
+                    draftRoof = val;
+                    draftRoofFamily = null;
+                });
         y += rowStep;
 
         // Row 2: Frame | Trim
@@ -283,6 +288,7 @@ final class MaterialPaletteScreen extends Screen {
         draftStone = palette.stone();
         draftWall = palette.wall();
         draftRoof = palette.roof();
+        draftRoofFamily = palette.roofFamily();
         draftFrame = palette.frame();
         draftTrim = palette.trim();
         draftFloor = palette.floor();
@@ -325,7 +331,7 @@ final class MaterialPaletteScreen extends Screen {
             var palette = new MaterialPalette(
                     id, display, draftTheme, draftWood, draftStone,
                     draftWall, draftRoof, draftFrame, draftTrim, draftFloor, draftGlass, draftFoliage,
-                    draftExtraRoles, draftCustomRules, draftWeathering, draftSeedMode);
+                    draftExtraRoles, draftCustomRules, draftWeathering, draftSeedMode, draftRoofFamily);
             store.save(palette);
             selectedId = palette.id();
             reloadPalettes();

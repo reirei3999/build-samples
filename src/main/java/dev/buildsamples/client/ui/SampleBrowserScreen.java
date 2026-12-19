@@ -499,8 +499,15 @@ public final class SampleBrowserScreen extends Screen {
             int slotWidth = page.sharedRow() ? btnW - 21 : btnW;
             for (int i = page.from(); i < page.to(); i++) {
                 String role = roles.get(i);
+                boolean roof = "roof".equals(role);
                 addMaterialSlot(Component.literal("@" + role), Scope.forRole(role), materials.roleTarget(role),
-                        value -> materials.setRoleTarget(role, value), insX + pad, curY, slotWidth, btnH);
+                        value -> {
+                            if (roof) {
+                                setRoofPickerValue(materials, value);
+                            } else {
+                                materials.setRoleTarget(role, value);
+                            }
+                        }, insX + pad, curY, slotWidth, btnH);
                 curY += rowStep;
             }
             if (page.total() > 1) {
@@ -565,8 +572,7 @@ public final class SampleBrowserScreen extends Screen {
                 materials.woodTarget(), materials::setWoodTarget, x, y + step, width, height);
         addMaterialStepper(materialLabel("stone"), Scope.STONE, MaterialPresets.stoneFamilies(),
                 materials.stoneTarget(), materials::setStoneTarget, x, y + step * 2, width, height);
-        addMaterialStepper(materialLabel("roof"), Scope.ROOF, MaterialPresets.roofFamilies(),
-                materials.roleTarget("roof"), value -> materials.setRoleTarget("roof", value),
+        addRoofStepper(materials,
                 x, y + step * 3, width, height);
         y += step * 4;
 
@@ -598,13 +604,38 @@ public final class SampleBrowserScreen extends Screen {
 
     private void addMaterialStepper(Component slot, Scope scope, List<String> options, String current,
                                     Consumer<String> change, int x, int y, int width, int height) {
-        var entry = BlockPickerOptions.selected(scope, current);
-        Component value = entry == null ? current == null ? defaultMaterialLabel() : Component.literal(prettyName(current))
-                : scope == Scope.ROOF && !current.contains(":")
-                    ? MaterialPresets.roofFamilyIcon(current).map(block -> block.getName()).orElse(entry.label().copy())
-                    : entry.label();
-        addStepper(slot, value, () -> openMaterialPicker(slot, scope, current, change),
+        addStepper(slot, materialValue(scope, current), () -> openMaterialPicker(slot, scope, current, change),
                 delta -> change.accept(stepOption(options, current, delta)), x, y, width, height);
+    }
+
+    private void addRoofStepper(MaterialOverrideConfig materials, int x, int y, int width, int height) {
+        var slot = materialLabel("roof");
+        String family = materials.roofFamily();
+        String override = materials.roofOverride();
+        Component value = MaterialPresets.roofFamilyIcon(family).<Component>map(block -> block.getName())
+                .orElseGet(() -> materialValue(Scope.ROOF, family));
+        if (override != null) {
+            value = value.copy().append(" / ").append(materialValue(Scope.ROOF, override));
+        }
+        addStepper(slot, value, () -> openMaterialPicker(slot, Scope.ROOF, override == null ? family : override,
+                        chosen -> setRoofPickerValue(materials, chosen)),
+                delta -> materials.setRoofFamily(stepOption(MaterialPresets.roofFamilies(), family, delta)),
+                x, y, width, height);
+    }
+
+    private static void setRoofPickerValue(MaterialOverrideConfig materials, String value) {
+        if (MaterialPresets.roofRoleToken("roof", value).isPresent()
+                || (value == null && materials.roofOverride() == null)) {
+            materials.setRoofFamily(value);
+        } else {
+            materials.setRoleTarget("roof", value);
+        }
+    }
+
+    private static Component materialValue(Scope scope, String current) {
+        var entry = BlockPickerOptions.selected(scope, current);
+        return entry != null ? entry.label() : current == null ? defaultMaterialLabel()
+                : Component.literal(prettyName(current));
     }
 
     private void addStepper(Component slot, Component value, Runnable openPicker, IntConsumer step,
