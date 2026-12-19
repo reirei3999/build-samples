@@ -73,7 +73,7 @@ public final class MaterialPresets {
             return ThemePresets.find(name);
         }
         String[] pair = name.split("_to_", -1);
-        if (pair.length != 2 || pair[0].equals(pair[1])) {
+        if (pair.length != 2) {
             return Optional.empty();
         }
         for (var families : FAMILIES) {

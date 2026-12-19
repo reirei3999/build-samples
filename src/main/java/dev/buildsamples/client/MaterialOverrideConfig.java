@@ -120,15 +120,11 @@ public final class MaterialOverrideConfig {
             }
             if (woodSet.contains(target)) {
                 for (String source : roleWoodFamilies.getOrDefault(role, Set.of())) {
-                    if (!source.equals(target)) {
-                        tokens.add("@" + role + "=%" + source + "_to_" + target);
-                    }
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
             } else if (stoneSet.contains(target)) {
                 for (String source : roleStoneFamilies.getOrDefault(role, Set.of())) {
-                    if (!source.equals(target)) {
-                        tokens.add("@" + role + "=%" + source + "_to_" + target);
-                    }
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
             } else {
                 tokens.add("@" + role + "=" + target);
