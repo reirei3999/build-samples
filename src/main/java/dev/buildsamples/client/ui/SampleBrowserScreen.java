@@ -25,6 +25,11 @@ public final class SampleBrowserScreen extends Screen {
     private static final int CARD_GAP = 5;
     private static final List<Category> ALL_CATEGORIES = buildCategoryOptions();
     private static final List<String> ROLE_FAMILY_OPTIONS = buildRoleFamilyOptions();
+    private static final List<String> LEAF_OPTIONS = List.of("oak_leaves", "spruce_leaves", "cherry_leaves",
+            "birch_leaves", "jungle_leaves", "dark_oak_leaves", "mangrove_leaves", "pale_oak_leaves",
+            "azalea_leaves", "flowering_azalea_leaves");
+    private static final List<String> FLOWER_OPTIONS = List.of("poppy", "dandelion", "white_tulip",
+            "cornflower", "allium", "azure_bluet", "oxeye_daisy", "blue_orchid");
 
     private boolean captureTab;
     private boolean favoritesOnly;
@@ -160,7 +165,7 @@ public final class SampleBrowserScreen extends Screen {
             minecraft.gui.setScreen(new SampleLibraryScreen(this, null));
         }).bounds(margin + browseButtonW + 4, startY, leftW - browseButtonW - 4, toolbarHeight).build());
 
-        // Category selector (12 categories + All): 2-row pills on wide screens, cycle bar on compact screens
+        // Category selector: 2-row pills on wide screens, cycle bar on compact screens
         int curLeftY = startY + toolbarHeight + 4;
         if (leftW >= 260) {
             int cols = 7;
@@ -369,10 +374,16 @@ public final class SampleBrowserScreen extends Screen {
                     String role = roles.get(i);
                     String current = materials.roleTarget(role);
                     String roleVal = current == null ? "Default" : prettyName(current);
+                    List<String> options = switch (role) {
+                        case "leaf" -> LEAF_OPTIONS;
+                        case "flower" -> FLOWER_OPTIONS;
+                        case "wood" -> MaterialPresets.woodFamilies();
+                        default -> ROLE_FAMILY_OPTIONS;
+                    };
                     addRenderableWidget(Button.builder(
                             Component.literal("@" + role + ": " + roleVal),
                             btn -> {
-                                materials.setRoleTarget(role, cycleOption(ROLE_FAMILY_OPTIONS, current));
+                                materials.setRoleTarget(role, cycleOption(options, current));
                                 state.invalidateCache();
                                 rebuildWidgets();
                             }).bounds(insX + pad, curY, btnW, btnH).build());

@@ -1,0 +1,136 @@
+package dev.buildsamples;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.client.MaterialOverrideConfig;
+import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.MaterialPresets;
+import dev.buildsamples.swap.Replacement;
+import dev.buildsamples.swap.ReplacementParser;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FlowerBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class PlantAndReliefSamplesTest {
+    private static Map<Identifier, BuildingSample> samples;
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        samples = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, sample -> sample));
+    }
+
+    @Test
+    void plantLibraryHasVarietyAndValidMaterialRoles() {
+        var plants = samples.values().stream().filter(sample -> sample.category() == Category.PLANT)
+                .filter(sample -> !sample.id().getPath().startsWith("hedge_relief_")).toList();
+        assertTrue(plants.size() >= 25);
+        for (String kind : List.of("oak_tree", "spruce_tree", "sakura_blossom", "willow_tree", "cypress_tree",
+                "fantasy_oak", "medieval_", "_bush", "_hedge", "_flower_bed", "_planter", "_trellis",
+                "_pergola", "vine_", "_boulder", "_stump", "_garden_arch")) {
+            assertTrue(plants.stream().anyMatch(sample -> sample.id().getPath().contains(kind)), kind);
+        }
+        var shapes = plants.stream().map(sample -> sample.cells().stream()
+                .map(BuildingSample.Cell::offset).collect(Collectors.toSet())).collect(Collectors.toSet());
+        assertEquals(plants.size(), shapes.size());
+        for (var sample : plants) {
+            assertEquals(sample, sample.validate().getOrThrow());
+            for (var cell : sample.cells()) {
+                var state = cell.state();
+                boolean valid = switch (cell.role()) {
+                    case "leaf" -> state.getBlock() instanceof LeavesBlock
+                            && state.getValue(BlockStateProperties.PERSISTENT);
+                    case "wood" -> MaterialPresets.woodFamilyOf(state.getBlock()).isPresent();
+                    case "flower" -> state.getBlock() instanceof FlowerBlock;
+                    case "base", "trim", "light", "accent", "wall" -> !state.isAir();
+                    default -> false;
+                };
+                assertTrue(valid, sample.id() + " " + cell);
+            }
+        }
+    }
+
+    @Test
+    void plantRoleOverridesUseExistingRulesAndPreserveBlockShapes() {
+        var arch = sample("rose_garden_arch");
+        var materials = new MaterialOverrideConfig();
+        materials.setRoleTarget("wood", "spruce");
+        materials.setRoleTarget("leaf", "cherry_leaves");
+        materials.setRoleTarget("flower", "allium");
+        materials.setThemePreset("theme_desert_caravan");
+        var rules = ReplacementParser.parse(materials.buildRuleTokens(arch), arch, null);
+
+        assertSame(Blocks.SPRUCE_FENCE, replace(rules, arch, new BlockPos(1, 1, 0)).getBlock());
+        var slab = replace(rules, arch, new BlockPos(3, 4, 0));
+        assertSame(Blocks.SPRUCE_SLAB, slab.getBlock());
+        assertEquals(cell(arch, new BlockPos(3, 4, 0)).state().getValue(BlockStateProperties.SLAB_TYPE),
+                slab.getValue(BlockStateProperties.SLAB_TYPE));
+        var leaf = replace(rules, arch, new BlockPos(3, 5, 0));
+        assertSame(Blocks.CHERRY_LEAVES, leaf.getBlock());
+        assertTrue(leaf.getValue(BlockStateProperties.PERSISTENT));
+        assertSame(Blocks.ALLIUM, replace(rules, arch, new BlockPos(1, 1, 1)).getBlock());
+        assertSame(Blocks.GRASS_BLOCK, replace(rules, arch, new BlockPos(1, 0, 1)).getBlock());
+
+        materials.setRoleTarget("wood", "oak");
+        materials.setWoodTarget("spruce");
+        var sameWood = ReplacementParser.parse(materials.buildRuleTokens(arch), arch, null);
+        assertSame(Blocks.OAK_SLAB, replace(sameWood, arch, new BlockPos(3, 4, 0)).getBlock());
+    }
+
+    @Test
+    void reliefFamiliesAddSuccessiveDepthAndShapedBlocks() {
+        Map.of("wall", Category.WALL, "hedge", Category.PLANT, "facade", Category.WALL, "roof", Category.ROOF)
+                .forEach((family, category) -> {
+                    ToIntFunction<BlockPos> axis = family.equals("roof") ? BlockPos::getY : BlockPos::getZ;
+                    int depth = 1;
+                    for (String tier : List.of("flat", "layered", "deep")) {
+                        var sample = sample(family + "_relief_" + tier);
+                        assertEquals(category, sample.category());
+                        assertEquals(depth++, sample.cells().stream().map(BuildingSample.Cell::offset)
+                                .mapToInt(axis).distinct().count(), sample.id().toString());
+                    }
+                });
+        var relief = samples.values().stream().filter(sample -> sample.id().getPath().contains("_relief_"))
+                .flatMap(sample -> sample.cells().stream()).map(cell -> cell.state().getBlock().getClass())
+                .collect(Collectors.toSet());
+        assertTrue(relief.containsAll(Set.of(StairBlock.class, SlabBlock.class, WallBlock.class, FenceBlock.class,
+                TrapDoorBlock.class)));
+    }
+
+    private static BuildingSample sample(String id) {
+        return samples.get(Identifier.fromNamespaceAndPath("build_samples", id));
+    }
+
+    private static BuildingSample.Cell cell(BuildingSample sample, BlockPos offset) {
+        return sample.cells().stream().filter(cell -> cell.offset().equals(offset)).findFirst().orElseThrow();
+    }
+
+    private static BlockState replace(List<Replacement> rules, BuildingSample sample, BlockPos offset) {
+        var cell = cell(sample, offset);
+        return Replacement.apply(rules, cell.state(), cell.role());
+    }
+}
