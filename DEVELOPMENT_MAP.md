@@ -38,7 +38,9 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | ブロックアイコンの素材ピッカーと一覧の状態保存 | 実装済み | [PR #16](https://github.com/reirei3999/build-samples/pull/16)、[PR #17](https://github.com/reirei3999/build-samples/pull/17)。 |
 | 設置ごとの劣化バリエーションと街並みパレット | 実装済み | [PR #18](https://github.com/reirei3999/build-samples/pull/18)。 |
 | v0.2.0 リリース | 実装済み | 上記をまとめた [v0.2.0](https://github.com/reirei3999/build-samples/releases/tag/v0.2.0) を公開。 |
-| サンプル選択時の 3D プレビュー | 進行中 | [PR #12](https://github.com/reirei3999/build-samples/pull/12)。インベントリピッカーとあわせて次のリリースで配布予定。 |
+| サンプル選択時の 3D プレビュー | 実装済み | [PR #12](https://github.com/reirei3999/build-samples/pull/12) でドラッグで回せるインタラクティブな 3D プレビューを追加。 |
+| インベントリ・手持ちブロックからの素材選択 | 実装済み | [PR #20](https://github.com/reirei3999/build-samples/pull/20)。 |
+| v0.3.0 リリース | 実装済み | 上記をまとめた [v0.3.0](https://github.com/reirei3999/build-samples/releases/tag/v0.3.0) を公開。 |
 | 建築の試運用と使い方の整備 | 予定 | サンプルの選択・素材変更・ゴースト設置を実運用で試し、使いにくい点と不足するサンプルを Issue にまとめる。 |
 
 ## 担当と関連リンク
