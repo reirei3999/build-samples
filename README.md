@@ -1,6 +1,6 @@
 # Build Samples
 
-Minecraft 26.3 用の Fabric MOD。SAO 再現サーバーなどで、アインクラッド風・中世ファンタジー風の建築パーツを再利用できます。コマンドに加えて、直感的なゲーム内サンプルブラウザ UI（12カテゴリ・テーマプリセット・素材/部位別置換・カスタム登録）、Fortnite クリエイティブ風のゴーストプレビュー設置、ホットキー、Undo/Redo に対応しています。進捗や担当は[開発状況マップ](DEVELOPMENT_MAP.md)で共有します。
+Minecraft 26.3 用の Fabric MOD。SAO 再現サーバーなどで、アインクラッド風・中世ファンタジー風の建築パーツを再利用できます。コマンドに加えて、直感的なゲーム内サンプルブラウザ UI（13カテゴリ・テーマプリセット・素材/部位別置換・カスタム登録）、Fortnite クリエイティブ風のゴーストプレビュー設置、ホットキー、Undo/Redo に対応しています。進捗や担当は[開発状況マップ](DEVELOPMENT_MAP.md)で共有します。
 
 ## Setup
 
@@ -12,7 +12,7 @@ All keybindings are customizable under **Controls → Build Samples**:
 
 | Default Key | Action |
 | --- | --- |
-| `B` | Open Sample Browser UI (12 category tabs, search, 7 ThemePresets, material/role swap picker, custom sample capture tab) |
+| `B` | Open Sample Browser UI (13 categories, search, 7 ThemePresets, material/role swap picker, custom sample capture tab) |
 | `Right-Click` / `V` | Place the active ghost preview in the world |
 | `R` (`Shift+R`) | Rotate ghost preview 90° clockwise (counter-clockwise) |
 | `M` | Cycle mirror (`None` / `X` / `Z`) |
@@ -59,7 +59,7 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 | Confirm a high-overwrite placement or swap | `/buildsamples confirm` |
 | Undo / Redo your last edit | `/buildsamples undo` / `/buildsamples redo` |
 
-- 70 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
+- 112 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他), `plant` (植栽). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
 - World edits and captures are limited to loaded chunks inside the world border. Capture skips air and block entities, does not capture entities, and anchors the sample to the minimum corner. Captured wall/window/roof/floor cells get that category's role.
 - To import, put Sponge v2/v3 `.schem` or legacy MCEdit `.schematic` files in the server's `config/build_samples/schematics/` folder (created by `/buildsamples import`). `/buildsamples import <file> [<category> [<sample>]]` tab-completes filenames; quote names with spaces. The category defaults to `other`, and the ID defaults to `imported:<sanitized_filename_without_extension>`. Imported samples are saved in the current world, skip air and unsupported legacy block IDs, and infer roles for placement rules and themes. Entities and block-entity data are not imported.
 - If a mod update adds a built-in sample with the same ID as a saved custom sample, listing and placement use the saved sample in that world.
@@ -91,6 +91,16 @@ The server creates `config/build-samples.json` at startup if it is missing. Rest
 - `allowedDimensions` accepts dimension IDs such as `minecraft:overworld`; an empty list allows all dimensions. Undo/redo checks the saved edit's dimension.
 - Placement, swaps, and undo/redo respect the server's spawn protection, even when creative mode grants Build Samples permission.
 - A placement or swap that would change **more than** `overwriteWarningThreshold` existing non-air blocks waits for the same player to run `/buildsamples confirm` within 30 seconds, including placements from the ghost preview. Confirmation requires the original dimension and unchanged, loaded target blocks. Non-player sources cannot confirm these edits.
+
+## 植栽と凹凸パターン
+
+**Plants / 植栽**（`/buildsamples list plant`）には、樹木（オーク、トウヒ、桜、柳、イトスギ風、中世の果樹、幻想的な古木など）、低木、生垣、花壇、プランター、トレリス、パーゴラ、つる植物、苔むした岩や切り株、庭園アーチの30種があります。ブラウザの部位別ピッカーで、サンプルに含まれる葉（`leaf`）、木材（`wood`）、花（`flower`）を個別に変更できます。
+
+```
+/buildsamples place build_samples:rose_garden_arch ~ ~ ~ with @leaf=cherry_leaves @wood=%oak_to_spruce @flower=allium
+```
+
+凹凸パターンは `wall_relief_`（壁）、`hedge_relief_`（生垣）、`facade_relief_`（外壁）、`roof_relief_`（屋根）の4系列です。それぞれ `flat`（平坦）、`layered`（2層）、`deep`（3層）があり、壁・生垣・外壁は前後方向、屋根は高さ方向に凹凸が増えます。ブラウザで `relief` を検索すると12種をまとめて表示できます。
 
 ## 屋根・建築講座を参考にしたサンプル
 

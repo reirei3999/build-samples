@@ -252,7 +252,7 @@ public final class SampleBrowserScreen extends Screen {
             minecraft.gui.setScreen(new SampleLibraryScreen(this, null));
         }).bounds(margin + browseButtonW + 4, startY, leftW - browseButtonW - 4, toolbarHeight).build());
 
-        // Category selector (12 categories + All): 2-row pills on wide screens, cycle bar on compact screens
+        // Category selector: 2-row pills on wide screens, cycle bar on compact screens
         int curLeftY = startY + toolbarHeight + 4;
         if (leftW >= 260) {
             int cols = 7;
@@ -340,6 +340,8 @@ public final class SampleBrowserScreen extends Screen {
         int resetMatY = actionY - 2 - btnH;
         int rulesY = resetMatY - 3 - btnH;
         int maxMidY = rulesY - 4;
+        List<String> roles = inspectedSample == null ? List.of() : ClientSampleStore.rolesOf(inspectedSample);
+        int maxGlobalY = roles.isEmpty() ? maxMidY : maxMidY - rowStep;
 
         // Middle controls start cleanly below the 2-line sample header
         int curY = insY + (compact ? 25 : 34);
@@ -388,67 +390,42 @@ public final class SampleBrowserScreen extends Screen {
         var themeLabel = Component.translatable("screen.build_samples.theme");
         var woodLabel = Component.translatable("screen.build_samples.wood");
         var stoneLabel = Component.translatable("screen.build_samples.stone");
-        if (curY + btnH <= maxMidY) {
+        if (curY + btnH <= maxGlobalY) {
             addMaterialSlot(themeLabel, Scope.THEME, materials.themePreset(), materials::setThemePreset,
                     insX + pad, curY, btnW, btnH);
             curY += rowStep;
         }
 
-        // Global Wood & Stone pickers (side-by-side when compact, stacked when tall)
-        if (compact) {
-            if (curY + btnH <= maxMidY) {
-                addMaterialSlot(woodLabel, Scope.WOOD, materials.woodTarget(), materials::setWoodTarget,
-                        insX + pad, curY, halfW, btnH);
-                addMaterialSlot(stoneLabel, Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
-                        insX + pad + halfW + 3, curY, halfW, btnH);
-                curY += rowStep;
-            }
-        } else {
-            if (curY + btnH <= maxMidY) {
-                addMaterialSlot(woodLabel, Scope.WOOD, materials.woodTarget(), materials::setWoodTarget,
-                        insX + pad, curY, btnW, btnH);
-                curY += rowStep;
-            }
-            if (curY + btnH <= maxMidY) {
-                addMaterialSlot(stoneLabel, Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
-                        insX + pad, curY, btnW, btnH);
-                curY += rowStep;
-            }
+        int bulkRows = bulkMaterialRows(compact, maxGlobalY - curY, btnH, rowStep);
+        if (bulkRows > 0) {
+            boolean stacked = bulkRows == 2;
+            int bulkW = stacked ? btnW : halfW;
+            addMaterialSlot(woodLabel, Scope.WOOD, materials.woodTarget(), materials::setWoodTarget,
+                    insX + pad, curY, bulkW, btnH);
+            addMaterialSlot(stoneLabel, Scope.STONE, materials.stoneTarget(), materials::setStoneTarget,
+                    insX + pad + (stacked ? 0 : halfW + 3), curY + (stacked ? rowStep : 0), bulkW, btnH);
+            curY += bulkRows * rowStep;
         }
 
-        // Role-specific independent material pickers (@roof, @wall, @floor, @window, etc.)
-        BuildingSample selected = state.selectedSample();
-        if (selected != null) {
-            List<String> roles = ClientSampleStore.rolesOf(selected);
-            int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
-            if (!roles.isEmpty() && slotsAvailable > 0) {
-                boolean needsPaging = roles.size() > slotsAvailable;
-                boolean inlinePaging = needsPaging && slotsAvailable == 1;
-                int perPage = needsPaging ? Math.max(1, slotsAvailable - 1) : roles.size();
-                int slotWidth = inlinePaging ? btnW - 21 : btnW;
-                int totalPages = Math.max(1, (roles.size() + perPage - 1) / perPage);
-                rolePage = Math.floorMod(rolePage, totalPages);
-                int startIdx = rolePage * perPage;
-                int endIdx = Math.min(roles.size(), startIdx + perPage);
-                for (int i = startIdx; i < endIdx; i++) {
-                    String role = roles.get(i);
-                    addMaterialSlot(Component.literal("@" + role), Scope.ROLE, materials.roleTarget(role),
-                            value -> materials.setRoleTarget(role, value), insX + pad, curY, slotWidth, btnH);
-                    curY += rowStep;
-                }
-                if (needsPaging) {
-                    int pageDisplay = rolePage + 1;
-                    var pageLabel = Component.translatable(BlockPickerOptions.LABEL + "roles", pageDisplay, totalPages);
-                    addRenderableWidget(Button.builder(
-                            inlinePaging ? Component.literal(">") : pageLabel,
-                            btn -> {
-                                rolePage = (rolePage + 1) % totalPages;
-                                rebuildWidgets();
-                            }).tooltip(Tooltip.create(pageLabel)).bounds(
-                                    inlinePaging ? insX + pad + slotWidth + 3 : insX + pad,
-                                    inlinePaging ? curY - rowStep : curY, inlinePaging ? 18 : btnW, btnH).build());
-                    curY += rowStep;
-                }
+        int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
+        if (!roles.isEmpty() && slotsAvailable > 0) {
+            var page = RolePickerPage.fit(roles.size(), slotsAvailable, rolePage);
+            rolePage = page.index();
+            int slotWidth = page.sharedRow() ? btnW - 21 : btnW;
+            for (int i = page.from(); i < page.to(); i++) {
+                String role = roles.get(i);
+                addMaterialSlot(Component.literal("@" + role), Scope.forRole(role), materials.roleTarget(role),
+                        value -> materials.setRoleTarget(role, value), insX + pad, curY, slotWidth, btnH);
+                curY += rowStep;
+            }
+            if (page.total() > 1) {
+                var pageLabel = Component.translatable(BlockPickerOptions.LABEL + "roles", rolePage + 1, page.total());
+                addRenderableWidget(Button.builder(page.sharedRow() ? Component.literal(">") : pageLabel, btn -> {
+                    rolePage = (rolePage + 1) % page.total();
+                    rebuildWidgets();
+                }).tooltip(Tooltip.create(pageLabel)).bounds(
+                        page.sharedRow() ? insX + pad + slotWidth + 3 : insX + pad,
+                        page.sharedRow() ? curY - rowStep : curY, page.sharedRow() ? 18 : btnW, btnH).build());
             }
         }
 
@@ -479,7 +456,7 @@ public final class SampleBrowserScreen extends Screen {
             addRenderableWidget(Button.builder(
                     Component.translatable("screen.build_samples.start_preview"),
                     btn -> startPreviewAndClose())
-                    .bounds(insX + pad, actionY, halfW, actionH).build()).active = selected != null;
+                    .bounds(insX + pad, actionY, halfW, actionH).build()).active = inspectedSample != null;
             addRenderableWidget(Button.builder(
                     Component.translatable("screen.build_samples.stop_preview"),
                     btn -> {
@@ -490,7 +467,26 @@ public final class SampleBrowserScreen extends Screen {
             addRenderableWidget(Button.builder(
                     Component.translatable("screen.build_samples.start_preview"),
                     btn -> startPreviewAndClose())
-                    .bounds(insX + pad, actionY, btnW, actionH).build()).active = selected != null;
+                    .bounds(insX + pad, actionY, btnW, actionH).build()).active = inspectedSample != null;
+        }
+    }
+
+    static int bulkMaterialRows(boolean compact, int availableHeight, int buttonHeight, int rowStep) {
+        if (availableHeight < buttonHeight) {
+            return 0;
+        }
+        return !compact && availableHeight >= buttonHeight + rowStep ? 2 : 1;
+    }
+
+    record RolePickerPage(int index, int total, int from, int to, boolean sharedRow) {
+        static RolePickerPage fit(int roleCount, int slots, int index) {
+            boolean overflow = roleCount > slots;
+            int perPage = overflow ? Math.max(1, slots - 1) : roleCount;
+            int total = (roleCount + perPage - 1) / perPage;
+            int page = Math.floorMod(index, total);
+            int from = page * perPage;
+            return new RolePickerPage(page, total, from, Math.min(roleCount, from + perPage),
+                    overflow && slots == 1);
         }
     }
 
