@@ -15,12 +15,15 @@ Build with **JDK 25** and `./gradlew build` (Windows: `gradlew.bat build`). Put 
 | Find named presets by prefix | `/buildsamples presets oak_to_` |
 | Find themed palettes | `/buildsamples presets theme_` |
 | Save an inclusive region as a reusable sample | `/buildsamples capture sao:gate wall ~ ~ ~ ~4 ~3 ~` |
+| List available WorldEdit schematic files | `/buildsamples import` |
+| Import a schematic as a custom sample | `/buildsamples import "Town Gate.schem" gate sao:town_gate` |
 | Place a sample with optional rotation, mirror and replacement rules | `/buildsamples place build_samples:roof_edge ~ ~ ~ 90 x with @roof=%oak_to_spruce @wall=minecraft:stone_bricks` |
 | Place a themed sample with a roof override | `/buildsamples place build_samples:aincrad_gable_roof ~ ~ ~ with @roof=%deepslate_tile_to_brick theme_forest_village` |
 | Swap materials in an existing inclusive region | `/buildsamples swap ~ ~ ~ ~8 ~4 ~8 stone_brick_to_deepslate_tile` |
 
 - 57 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
 - Capture, placement and swapping require the server's game-master permission. Edits are limited to loaded chunks inside the world border and up to 32,768 cells. Capture skips air and block entities, does not capture entities, and anchors the sample to the minimum corner. Captured wall/window/roof/floor cells get that category's role.
+- To import, put Sponge v2/v3 `.schem` or legacy MCEdit `.schematic` files in the server's `config/build_samples/schematics/` folder (created by `/buildsamples import`). The game-master command `/buildsamples import <file> [<category> [<sample>]]` tab-completes filenames; quote names with spaces. The category defaults to `other`, and the ID defaults to `imported:<sanitized_filename_without_extension>`. Imported samples are saved in the current world, skip air and unsupported legacy block IDs, and infer roles for placement rules and themes. Entities and block-entity data are not imported.
 - If a mod update adds a built-in sample with the same ID as a saved custom sample, listing and placement use the saved sample in that world.
 - Placement mirrors first across `x` or `z` (or `none`), then rotates clockwise by `0`, `90`, `180` or `270` degrees around the supplied origin. All of those options can be omitted before `with`.
 - Rules are space-separated and the first applicable rule for each block wins. Use `oak_planks=spruce_planks` for specific blocks, `#minecraft:planks=minecraft:stone_bricks` for a tag, or a named family preset such as `oak_to_spruce`, `stone_brick_to_deepslate_tile`, or `clear_glass_to_blue_stained_glass`. Family presets convert corresponding wood, masonry, or glass shapes and leave unmatched parts alone.
