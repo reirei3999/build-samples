@@ -101,6 +101,7 @@
   "screen.build_samples.compose.south": "South",
   "screen.build_samples.compose.west": "West",
   "screen.build_samples.compose.floor_level": "Floor at Y %s",
+  "screen.build_samples.compose.chimney": "Chimney",
   "screen.build_samples.compose.save_hint": "Sample ID (e.g. custom:mixed_house)",
   "screen.build_samples.compose.save": "Save as Custom Sample",
   "screen.build_samples.compose.changed": "Parts replaced: %s",

@@ -101,6 +101,7 @@
   "screen.build_samples.compose.south": "南",
   "screen.build_samples.compose.west": "西",
   "screen.build_samples.compose.floor_level": "Y %s の床",
+  "screen.build_samples.compose.chimney": "煙突",
   "screen.build_samples.compose.save_hint": "サンプル ID（例: custom:mixed_house）",
   "screen.build_samples.compose.save": "カスタムサンプルとして保存",
   "screen.build_samples.compose.changed": "差し替えたパーツ: %s",

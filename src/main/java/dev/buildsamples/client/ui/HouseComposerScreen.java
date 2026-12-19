@@ -158,6 +158,9 @@ final class HouseComposerScreen extends Screen {
     }
 
     static Component partLabel(String part) {
+        if (part.equals(HouseComposer.CHIMNEY_PART)) {
+            return Component.translatable("screen.build_samples.compose.chimney");
+        }
         if (part.equals("roof")) {
             return Component.translatable("category.build_samples.roof");
         }

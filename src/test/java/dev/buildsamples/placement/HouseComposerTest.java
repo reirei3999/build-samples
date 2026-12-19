@@ -120,6 +120,26 @@ class HouseComposerTest {
     }
 
     @Test
+    void replacingTheCottageRoofPreservesTheChimneyAndItsCap() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        var donor = Identifier.parse("build_samples:aincrad_gable_roof");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", donor))), byId::get);
+        var chimney = base.cells().stream().filter(cell -> {
+            var pos = cell.offset();
+            return pos.getY() >= 8 && cell.state().is(Blocks.BRICKS)
+                    || pos.getY() == 12 && pos.getX() >= 7 && pos.getX() <= 11 && pos.getZ() >= 5 && pos.getZ() <= 7
+                    && (cell.state().is(Blocks.POLISHED_ANDESITE) || cell.state().is(Blocks.POLISHED_ANDESITE_STAIRS));
+        }).toList();
+        assertEquals(72, chimney.size());
+        assertEquals(72, chimney.stream().filter(mixed.cells()::contains).count());
+        assertFalse(HouseComposer.parts(base).contains(HouseComposer.CHIMNEY_PART));
+        assertFalse(mixed.cells().stream().filter(cell -> cell.part().equals("roof")).toList()
+                .equals(base.cells().stream().filter(cell -> cell.part().equals("roof")).toList()));
+    }
+
+    @Test
     void swappingTheWorkshopRoofLeavesTheLowerBayAndWallFraming() {
         var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
                 .collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));

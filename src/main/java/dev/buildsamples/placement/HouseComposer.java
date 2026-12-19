@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.Rotation;
 
 public final class HouseComposer {
     public static final int MAX_SELECTIONS = 24;
+    public static final String CHIMNEY_PART = "chimney";
 
     private HouseComposer() {}
 
@@ -29,7 +30,7 @@ public final class HouseComposer {
     }
 
     public static BuildingSample withParts(BuildingSample sample) {
-        if (sample.cells().stream().anyMatch(cell -> !cell.part().isEmpty())) {
+        if (sample.cells().stream().anyMatch(cell -> isSwappablePart(cell.part()))) {
             return sample;
         }
         var roofHeights = sample.cells().stream().filter(cell -> cell.role().equals("roof"))
@@ -53,6 +54,9 @@ public final class HouseComposer {
         var walls = facade.stream().filter(cell -> cell.role().equals("wall")).toList();
         var wallBounds = walls.isEmpty() ? bounds : Bounds.of(walls);
         var cells = sample.cells().stream().map(cell -> {
+            if (!cell.part().isEmpty()) {
+                return cell;
+            }
             var pos = cell.offset();
             String part = "";
             if (cell.role().equals("floor")) {
@@ -69,8 +73,12 @@ public final class HouseComposer {
     }
 
     public static List<String> parts(BuildingSample sample) {
-        return withParts(sample).cells().stream().map(Cell::part).filter(part -> !part.isEmpty())
+        return withParts(sample).cells().stream().map(Cell::part).filter(HouseComposer::isSwappablePart)
                 .distinct().sorted().toList();
+    }
+
+    private static boolean isSwappablePart(String part) {
+        return !part.isEmpty() && !part.equals(CHIMNEY_PART);
     }
 
     public static Category donorCategory(String part) {
@@ -107,7 +115,7 @@ public final class HouseComposer {
         }
         var slots = new LinkedHashMap<String, List<Cell>>();
         for (Cell cell : base.cells()) {
-            if (!cell.part().isEmpty()) {
+            if (isSwappablePart(cell.part())) {
                 slots.computeIfAbsent(cell.part(), ignored -> new ArrayList<>()).add(cell);
             }
         }
