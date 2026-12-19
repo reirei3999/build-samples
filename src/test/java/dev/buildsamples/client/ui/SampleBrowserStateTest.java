@@ -41,6 +41,21 @@ class SampleBrowserStateTest {
     }
 
     @Test
+    void replacesPreviousStateWithoutLeavingTemporaryFiles() throws IOException {
+        var file = directory.resolve("client.json");
+        var first = new SampleBrowserState(Category.ROOF, true, "oak", 144,
+                Identifier.parse("custom:oak_roof"), true);
+        first.save(file);
+
+        SampleBrowserState.DEFAULT.save(file);
+
+        assertEquals(SampleBrowserState.DEFAULT, SampleBrowserState.load(file));
+        try (var files = Files.list(directory)) {
+            assertEquals(List.of(file), files.toList());
+        }
+    }
+
+    @Test
     void missingFileUsesDefaultsAndInvalidFieldsDoNotDiscardValidOnes() throws IOException {
         var file = directory.resolve("client.json");
         assertEquals(SampleBrowserState.DEFAULT, SampleBrowserState.load(file));
