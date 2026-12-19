@@ -20,15 +20,17 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.history.EditHistory;
 import dev.buildsamples.importer.SchematicImporter;
+import dev.buildsamples.network.ServerNetworkHandler;
 import dev.buildsamples.placement.BuildEdits;
 import dev.buildsamples.placement.SampleCapture;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
+import dev.buildsamples.swap.ReplacementParser;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -39,13 +41,10 @@ import java.util.stream.Stream;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.tags.TagKey;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 
@@ -60,6 +59,11 @@ public final class SampleCommands {
     private SampleCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, SampleRegistry registry) {
+        register(dispatcher, registry, new EditHistory());
+    }
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, SampleRegistry registry,
+                                EditHistory history) {
         dispatcher.register(literal("buildsamples")
                 .then(literal("list")
                         .executes(ctx -> list(ctx.getSource(), registry, null, 1))
@@ -92,17 +96,22 @@ public final class SampleCommands {
                                         .then(argument("sample", id()).executes(ctx ->
                                                 run(ctx, () -> importSample(ctx, registry, category(ctx), true)))))))
                 .then(literal("place").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .then(placeArguments(registry)))
+                        .then(placeArguments(registry, history)))
                 .then(literal("swap").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(argument("from", blockPos()).then(argument("to", blockPos()).then(rules(null)
-                                .executes(ctx -> run(ctx, () -> swap(ctx))))))));
+                                .executes(ctx -> run(ctx, () -> swap(ctx, history)))))))
+                .then(literal("undo").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), history, false))))
+                .then(literal("redo").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), history, true)))));
     }
 
-    private static RequiredArgumentBuilder<CommandSourceStack, Identifier> placeArguments(SampleRegistry registry) {
-        var origin = placement(argument("origin", blockPos()), registry, false, false);
-        var rotation = placement(argument("rotation", word()), registry, true, false)
+    private static RequiredArgumentBuilder<CommandSourceStack, Identifier> placeArguments(
+            SampleRegistry registry, EditHistory history) {
+        var origin = placement(argument("origin", blockPos()), registry, history, false, false);
+        var rotation = placement(argument("rotation", word()), registry, history, true, false)
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ROTATIONS.keySet(), builder));
-        var mirror = placement(argument("mirror", word()), registry, true, true)
+        var mirror = placement(argument("mirror", word()), registry, history, true, true)
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(MIRRORS.keySet(), builder));
         return argument("sample", id())
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
@@ -111,11 +120,11 @@ public final class SampleCommands {
     }
 
     private static <T> RequiredArgumentBuilder<CommandSourceStack, T> placement(
-            RequiredArgumentBuilder<CommandSourceStack, T> node, SampleRegistry registry,
+            RequiredArgumentBuilder<CommandSourceStack, T> node, SampleRegistry registry, EditHistory history,
             boolean hasRotation, boolean hasMirror) {
-        return node.executes(ctx -> run(ctx, () -> place(ctx, registry, hasRotation, hasMirror, false)))
+        return node.executes(ctx -> run(ctx, () -> place(ctx, registry, history, hasRotation, hasMirror, false)))
                 .then(literal("with").then(rules(registry).executes(ctx ->
-                        run(ctx, () -> place(ctx, registry, hasRotation, hasMirror, true)))));
+                        run(ctx, () -> place(ctx, registry, history, hasRotation, hasMirror, true)))));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> category() {
@@ -183,6 +192,7 @@ public final class SampleCommands {
         var sample = SampleCapture.capture(source.getLevel(), getId(ctx, "sample"), category(ctx),
                 getBlockPos(ctx, "from"), getBlockPos(ctx, "to"));
         registry.register(source.getServer(), sample);
+        ServerNetworkHandler.broadcastSamples(source.getServer());
         source.sendSuccess(() -> Component.literal("Captured " + sample.id() + " (" + sample.cells().size() + " blocks)"), false);
         return sample.cells().size();
     }
@@ -218,87 +228,56 @@ public final class SampleCommands {
         var id = explicitId ? getId(ctx, "sample") : SchematicImporter.defaultSampleId(filename);
         var sample = SchematicImporter.importFile(file, id, category);
         registry.register(source.getServer(), sample);
+        ServerNetworkHandler.broadcastSamples(source.getServer());
         source.sendSuccess(() -> Component.literal("Imported " + id + " (" + category.getSerializedName()
                 + ", " + sample.cells().size() + " blocks)"), false);
         return sample.cells().size();
     }
 
-    private static int place(CommandContext<CommandSourceStack> ctx, SampleRegistry registry,
+    private static int place(CommandContext<CommandSourceStack> ctx, SampleRegistry registry, EditHistory history,
                              boolean hasRotation, boolean hasMirror, boolean useRules) {
         var source = ctx.getSource();
         Identifier id = getId(ctx, "sample");
         BuildingSample sample = registry.find(source.getServer(), id)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + id));
-        var rules = useRules ? parseRules(ctx, sample) : List.<Replacement>of();
+        var rules = useRules
+                ? ReplacementParser.parse(getString(ctx, "rules"), sample, source.registryAccess())
+                : List.<Replacement>of();
         var edit = BuildEdits.place(source.getLevel(), sample, getBlockPos(ctx, "origin"),
                 new SampleTransform(hasRotation ? rotation(ctx) : Rotation.NONE, hasMirror ? mirror(ctx) : Mirror.NONE),
                 rules, actor(source));
+        recordHistory(source, history, edit, "Place " + id);
         return reportChanges(source, "Placed " + id, edit.changes().size());
     }
 
-    private static int swap(CommandContext<CommandSourceStack> ctx) {
+    private static int swap(CommandContext<CommandSourceStack> ctx, EditHistory history) {
         var source = ctx.getSource();
-        var rules = parseRules(ctx, null);
+        var rules = ReplacementParser.parse(getString(ctx, "rules"), null, source.registryAccess());
         var edit = BuildEdits.swap(source.getLevel(), getBlockPos(ctx, "from"), getBlockPos(ctx, "to"), rules, actor(source));
+        recordHistory(source, history, edit, "Swap region");
         return reportChanges(source, "Swapped region materials", edit.changes().size());
     }
 
-    private static List<Replacement> parseRules(CommandContext<CommandSourceStack> ctx, BuildingSample sample) {
-        var rules = new ArrayList<Replacement>();
-        for (String token : getString(ctx, "rules").strip().split("\\s+")) {
-            String[] pair = token.split("=", -1);
-            if (pair.length == 1) {
-                if (sample == null && MaterialPresets.isTheme(token)) {
-                    throw new IllegalArgumentException("Theme presets require sample roles and are only available during placement");
-                }
-                rules.add(MaterialPresets.find(token)
-                        .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + token)));
-            } else if (pair.length == 2 && !pair[0].isEmpty() && !pair[1].isEmpty()) {
-                rules.add(parseReplacement(ctx.getSource(), sample, pair[0], pair[1]));
-            } else {
-                throw new IllegalArgumentException("Expected source=target or a named preset: " + token);
-            }
+    private static int historyAction(CommandSourceStack source, EditHistory history, boolean redo) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            throw new IllegalArgumentException("Undo/redo must be run by a player");
         }
-        return List.copyOf(rules);
+        EditHistory.Result result = redo
+                ? history.redo(source.getServer(), player.getUUID())
+                : history.undo(source.getServer(), player.getUUID());
+        ServerNetworkHandler.syncPlayer(player);
+        String verb = redo ? "Redid " : "Undid ";
+        return reportChanges(source, verb + result.label(), result.changedBlocks());
     }
 
-    private static Replacement parseReplacement(CommandSourceStack source, BuildingSample sample, String from, String to) {
-        if (from.startsWith("@")) {
-            String role = from.substring(1);
-            if (sample == null) {
-                throw new IllegalArgumentException("Sample roles are only available during placement");
-            }
-            if (role.isEmpty() || sample.cells().stream().noneMatch(cell -> cell.role().equals(role))) {
-                throw new IllegalArgumentException("Unknown role for " + sample.id() + ": " + from);
-            }
-            if (to.startsWith("%")) {
-                var preset = MaterialPresets.find(to.substring(1))
-                        .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + to));
-                return Replacement.forRole(role, preset);
-            }
-            return Replacement.role(role, block(to));
+    private static void recordHistory(CommandSourceStack source, EditHistory history,
+                                      dev.buildsamples.api.BuildEditEvents.Edit edit, String label) {
+        ServerPlayer player = source.getPlayer();
+        if (player != null) {
+            history.record(player.getUUID(), source.getLevel().dimension(), edit, label);
+            ServerNetworkHandler.syncPlayer(player);
         }
-        if (from.startsWith("#")) {
-            var tag = TagKey.create(Registries.BLOCK, identifier(from.substring(1)));
-            if (source.registryAccess().lookupOrThrow(Registries.BLOCK).get(tag).isEmpty()) {
-                throw new IllegalArgumentException("Unknown block tag: " + from);
-            }
-            return Replacement.tag(tag, block(to));
-        }
-        return Replacement.block(block(from), block(to));
-    }
-
-    private static Identifier identifier(String text) {
-        var id = Identifier.tryParse(text);
-        if (text.isEmpty() || id == null || id.getPath().isEmpty()) {
-            throw new IllegalArgumentException("Invalid ID: " + text);
-        }
-        return id;
-    }
-
-    private static Block block(String text) {
-        return BuiltInRegistries.BLOCK.getOptional(identifier(text))
-                .orElseThrow(() -> new IllegalArgumentException("Unknown block: " + text));
     }
 
     private static Category category(CommandContext<CommandSourceStack> ctx) {

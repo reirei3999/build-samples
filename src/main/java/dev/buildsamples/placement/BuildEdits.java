@@ -59,6 +59,23 @@ public final class BuildEdits {
                 targets.entrySet().stream().map(entry -> new Target(entry.getKey(), entry.getValue())).toList());
     }
 
+    public static Edit applyStates(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
+                                   Map<BlockPos, BlockState> states) {
+        if (states.size() > BuildingSample.MAX_CELLS) {
+            throw new IllegalArgumentException("Edit exceeds " + BuildingSample.MAX_CELLS + " blocks");
+        }
+        var targets = new ArrayList<Target>(states.size());
+        for (var entry : states.entrySet()) {
+            BlockPos pos = entry.getKey().immutable();
+            Region.checkBounds(level, pos);
+            if (!Region.isLoaded(level, pos)) {
+                throw new IllegalArgumentException("All target blocks must be in loaded chunks");
+            }
+            targets.add(new Target(pos, entry.getValue()));
+        }
+        return apply(level, sampleId, actor, targets);
+    }
+
     static Map<BlockPos, BlockState> planSwap(Iterable<BlockPos> selection, Function<BlockPos, BlockState> stateAt,
                                               Consumer<BlockPos> checkLinkedPosition, List<Replacement> rules) {
         var targets = new LinkedHashMap<BlockPos, BlockState>();

@@ -1,0 +1,134 @@
+package dev.buildsamples.client;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.Replacement;
+import dev.buildsamples.swap.ReplacementParser;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class GhostPreviewAndMaterialTest {
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test
+    void materialOverrideConfigGeneratesIndependentRoleAndGlobalPresets() {
+        var roofSample = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:roof_edge")))
+                .findFirst().orElseThrow();
+
+        var config = new MaterialOverrideConfig();
+        config.setWoodTarget("spruce");
+        config.setRoleTarget("roof", "dark_oak");
+        config.setRoleTarget("wall", "minecraft:stone_bricks");
+
+        var tokens = config.buildRuleTokens(roofSample);
+        var rules = ReplacementParser.parse(tokens, roofSample, null);
+        for (var cell : roofSample.cells()) {
+            var replaced = Replacement.apply(rules, cell.state(), cell.role());
+            if ("roof".equals(cell.role())) {
+                assertSame(Blocks.DARK_OAK_STAIRS, replaced.getBlock());
+            } else if ("wall".equals(cell.role())) {
+                assertSame(Blocks.STONE_BRICKS, replaced.getBlock());
+            }
+        }
+    }
+
+    @Test
+    void ghostPreviewOriginSnapsLocksAndResolvesTransformedBlocks() {
+        var state = GhostPreviewState.get();
+        state.cancelPreview();
+        state.resetTransform();
+        state.materials().reset();
+        state.clearCaptureSelection();
+
+        var roofSample = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:roof_edge")))
+                .findFirst().orElseThrow();
+        state.selectSample(roofSample, true);
+        assertTrue(state.isPreviewActive());
+
+        // Surface placement on top of (5, 64, -3)
+        BlockPos origin = state.computeOrigin(Vec3.ZERO, new Vec3(0, 0, 1), new BlockPos(5, 64, -3), Direction.UP);
+        assertEquals(new BlockPos(5, 65, -3), origin);
+
+        // Cycle grid snap from 1 -> 2 -> 4
+        state.cycleGridSnap();
+        assertEquals(2, state.gridSnap());
+        BlockPos snapped = state.computeOrigin(Vec3.ZERO, new Vec3(0, 0, 1), new BlockPos(5, 64, -3), Direction.UP);
+        assertEquals(new BlockPos(4, 65, -4), snapped);
+
+        // Lock holds origin steady even when looking elsewhere
+        state.toggleLock();
+        assertTrue(state.isLocked());
+        BlockPos locked = state.computeOrigin(new Vec3(100, 80, 100), new Vec3(1, 0, 0), null, null);
+        assertEquals(snapped, locked);
+
+        // Transform + material swap reflected in preview snapshot
+        state.rotateClockwise();
+        assertEquals(Rotation.CLOCKWISE_90, state.rotation());
+        state.cycleMirror();
+        assertEquals(Mirror.FRONT_BACK, state.mirror());
+        state.materials().setWoodTarget("birch");
+
+        var snapshot = state.resolve(locked, null);
+        assertEquals(roofSample.cells().size(), snapshot.blocks().size());
+        assertNotNull(snapshot.bounds());
+        assertTrue(snapshot.blocks().stream().anyMatch(b -> b.state().getBlock() == Blocks.BIRCH_STAIRS));
+        assertTrue(snapshot.blocks().stream().anyMatch(b -> b.state().getBlock() == Blocks.BIRCH_PLANKS));
+
+        // Capture Pos1 / Pos2 cycling
+        assertEquals(1, state.cycleCaptureCorner(new BlockPos(1, 2, 3)));
+        assertEquals(new BlockPos(1, 2, 3), state.capturePos1());
+        assertEquals(2, state.cycleCaptureCorner(new BlockPos(4, 5, 6)));
+        assertEquals(new BlockPos(4, 5, 6), state.capturePos2());
+
+        state.cancelPreview();
+        assertFalse(state.isPreviewActive());
+    }
+
+    @Test
+    void materialOverrideConfigAppliesThemePresetWithRoleOverridePrecedence() {
+        var gableRoof = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:aincrad_gable_roof")))
+                .findFirst().orElseThrow();
+
+        var config = new MaterialOverrideConfig();
+        config.setThemePreset("theme_forest_village");
+        config.setRoleTarget("roof", "brick");
+
+        var tokens = config.buildRuleTokens(gableRoof);
+        assertTrue(tokens.contains("theme_forest_village"));
+        assertTrue(tokens.indexOf("theme_forest_village") == tokens.size() - 1);
+
+        var rules = ReplacementParser.parse(tokens, gableRoof, null);
+        boolean sawRoof = false;
+        for (var cell : gableRoof.cells()) {
+            var replaced = Replacement.apply(rules, cell.state(), cell.role());
+            if ("roof".equals(cell.role())) {
+                sawRoof = true;
+                assertTrue(replaced.getBlock() == Blocks.BRICK_STAIRS
+                        || replaced.getBlock() == Blocks.BRICK_SLAB
+                        || replaced.getBlock() == Blocks.BRICKS);
+            }
+        }
+        assertTrue(sawRoof);
+    }
+}

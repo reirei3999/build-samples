@@ -1,0 +1,761 @@
+package dev.buildsamples.client.ui;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.client.ClientNetworkHandler;
+import dev.buildsamples.client.ClientSampleStore;
+import dev.buildsamples.client.GhostPreviewState;
+import dev.buildsamples.swap.MaterialPresets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+public final class SampleBrowserScreen extends Screen {
+    private static final int CARD_HEIGHT = 40;
+    private static final int CARD_GAP = 5;
+    private static final List<Category> ALL_CATEGORIES = buildCategoryOptions();
+    private static final List<String> ROLE_FAMILY_OPTIONS = buildRoleFamilyOptions();
+
+    private boolean captureTab;
+    private Category selectedCategory;
+    private String searchQuery = "";
+    private int scrollOffset;
+    private int rolePage;
+    private long lastCardClickMs;
+    private Identifier lastClickedId;
+
+    private String captureIdText = "sao:custom_sample";
+    private Category captureCategory = Category.WALL;
+    private String captureError = "";
+
+    private EditBox searchBox;
+    private EditBox customRulesBox;
+    private EditBox captureIdBox;
+
+    // Layout bounds shared between init, render, and mouse handlers
+    private int topBarBottom = 30;
+    private int margin = 8;
+    private int gridX;
+    private int gridY;
+    private int gridW;
+    private int gridH;
+    private int gridCols = 2;
+    private int insX;
+    private int insY;
+    private int insW;
+    private int insH;
+
+    public SampleBrowserScreen(boolean captureTab) {
+        super(Component.translatable("screen.build_samples.title"));
+        this.captureTab = captureTab;
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        var state = GhostPreviewState.get();
+        var store = ClientSampleStore.get();
+        if (state.selectedSample() == null && !store.all().isEmpty()) {
+            state.selectSample(store.all().getFirst(), false);
+        }
+
+        boolean compact = width < 460 || height < 290;
+        margin = compact ? 8 : 12;
+        int topY = 6;
+        int topH = 18;
+        topBarBottom = topY + topH + 6;
+        int gap = 4;
+
+        // Right-aligned controls: Undo, Redo, Close (sized to never collide with left tabs)
+        int closeW = compact ? 38 : 50;
+        int histW = compact ? 58 : 74;
+        int rightX = width - margin;
+        int closeX = rightX - closeW;
+        int redoX = closeX - gap - histW;
+        int undoX = redoX - gap - histW;
+
+        addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.close"),
+                btn -> onClose())
+                .bounds(closeX, topY, closeW, topH)
+                .build());
+
+        addRenderableWidget(Button.builder(
+                Component.literal(Component.translatable("screen.build_samples.redo").getString()
+                        + " (" + store.redoCount() + ")"),
+                btn -> {
+                    ClientNetworkHandler.sendHistory(true);
+                    rebuildWidgets();
+                })
+                .bounds(redoX, topY, histW, topH)
+                .build());
+
+        addRenderableWidget(Button.builder(
+                Component.literal(Component.translatable("screen.build_samples.undo").getString()
+                        + " (" + store.undoCount() + ")"),
+                btn -> {
+                    ClientNetworkHandler.sendHistory(false);
+                    rebuildWidgets();
+                })
+                .bounds(undoX, topY, histW, topH)
+                .build());
+
+        // Left-aligned mode tabs constrained to remaining space before Undo
+        int availLeft = Math.max(80, undoX - margin - gap * 2);
+        int tabW = Math.min(compact ? 84 : 112, Math.max(40, (availLeft - gap) / 2));
+        Component browseLabel = Component.translatable(compact
+                ? "screen.build_samples.tab.browse_short"
+                : "screen.build_samples.tab.browse");
+        Component captureLabel = Component.translatable(compact
+                ? "screen.build_samples.tab.capture_short"
+                : "screen.build_samples.tab.capture");
+
+        addRenderableWidget(Button.builder(browseLabel, btn -> switchTab(false))
+                .bounds(margin, topY, tabW, topH)
+                .build()).active = captureTab;
+
+        addRenderableWidget(Button.builder(captureLabel, btn -> switchTab(true))
+                .bounds(margin + tabW + gap, topY, tabW, topH)
+                .build()).active = !captureTab;
+
+        if (captureTab) {
+            initCaptureTab(margin, topBarBottom + 4);
+        } else {
+            initBrowseTab(margin, topBarBottom + 4, compact);
+        }
+    }
+
+    private void initBrowseTab(int margin, int startY, boolean compact) {
+        var state = GhostPreviewState.get();
+        var store = ClientSampleStore.get();
+        int totalW = width - margin * 2;
+        int panelGap = compact ? 6 : 10;
+        insW = Math.min(224, Math.max(148, (int) (totalW * (compact ? 0.44 : 0.35))));
+        int leftW = Math.max(110, totalW - insW - panelGap);
+
+        // Category selector (12 categories + All): 2-row pills on wide screens, cycle bar on compact screens
+        int curLeftY = startY;
+        if (leftW >= 260) {
+            int cols = 7;
+            int tabGap = 2;
+            int tabW = (leftW - (cols - 1) * tabGap) / cols;
+            int tabH = 16;
+            for (int i = 0; i < ALL_CATEGORIES.size(); i++) {
+                Category cat = ALL_CATEGORIES.get(i);
+                int row = i / cols;
+                int col = i % cols;
+                int tx = margin + col * (tabW + tabGap);
+                int ty = curLeftY + row * (tabH + 2);
+                Button tabBtn = addRenderableWidget(Button.builder(categoryLabel(cat), btn -> {
+                    selectedCategory = cat;
+                    scrollOffset = 0;
+                    rebuildWidgets();
+                }).bounds(tx, ty, tabW, tabH).build());
+                tabBtn.active = (selectedCategory != cat);
+            }
+            int rows = (ALL_CATEGORIES.size() + cols - 1) / cols;
+            curLeftY += rows * (tabH + 2) + 2;
+        } else {
+            int arrowW = 18;
+            int labelW = Math.max(60, leftW - arrowW * 2 - 4);
+            int catCount = store.filter(selectedCategory, "").size();
+            addRenderableWidget(Button.builder(Component.literal("<"), btn -> {
+                cycleCategory(-1);
+                rebuildWidgets();
+            }).bounds(margin, curLeftY, arrowW, 18).build());
+
+            addRenderableWidget(Button.builder(
+                    Component.literal(categoryLabel(selectedCategory).getString() + " (" + catCount + ")"),
+                    btn -> {
+                        cycleCategory(1);
+                        rebuildWidgets();
+                    }).bounds(margin + arrowW + 2, curLeftY, labelW, 18).build());
+
+            addRenderableWidget(Button.builder(Component.literal(">"), btn -> {
+                cycleCategory(1);
+                rebuildWidgets();
+            }).bounds(margin + arrowW + 4 + labelW, curLeftY, arrowW, 18).build());
+            curLeftY += 21;
+        }
+
+        // Search input
+        searchBox = new EditBox(font, margin, curLeftY, leftW, 16,
+                Component.translatable("screen.build_samples.search"));
+        searchBox.setHint(Component.translatable("screen.build_samples.search_hint"));
+        searchBox.setValue(searchQuery);
+        searchBox.setResponder(value -> {
+            searchQuery = value;
+            scrollOffset = 0;
+        });
+        addRenderableWidget(searchBox);
+        curLeftY += 20;
+
+        gridX = margin;
+        gridY = curLeftY;
+        gridW = leftW;
+        gridH = Math.max(64, height - gridY - margin);
+        gridCols = leftW >= 350 ? 3 : (leftW >= 210 ? 2 : 1);
+
+        // Right inspector panel (strictly budgeted vertically so zero overlap at 341x256 and above)
+        insX = margin + leftW + panelGap;
+        insY = startY;
+        insH = Math.max(120, height - insY - margin);
+
+        int pad = 5;
+        int btnW = insW - pad * 2;
+        int halfW = (btnW - 3) / 2;
+        int btnH = compact ? 16 : 18;
+        int rowStep = btnH + 2;
+
+        // Bottom-pinned inspector controls
+        int actionH = compact ? 18 : 20;
+        int actionY = insY + insH - pad - actionH;
+        int resetMatY = actionY - 2 - btnH;
+        int rulesY = resetMatY - 3 - btnH;
+        int maxMidY = rulesY - 4;
+
+        // Middle controls start cleanly below the 2-line sample header
+        int curY = insY + (compact ? 25 : 34);
+
+        // Transform row 1: Rotate + Mirror
+        if (curY + btnH <= maxMidY) {
+            addRenderableWidget(Button.builder(
+                    Component.literal(Component.translatable("screen.build_samples.rotate").getString()
+                            + ":" + GhostPreviewState.rotationLabel(state.rotation())),
+                    btn -> {
+                        state.rotateClockwise();
+                        rebuildWidgets();
+                    }).bounds(insX + pad, curY, halfW, btnH).build());
+
+            addRenderableWidget(Button.builder(
+                    Component.literal(Component.translatable("screen.build_samples.mirror").getString()
+                            + ":" + GhostPreviewState.mirrorLabel(state.mirror())),
+                    btn -> {
+                        state.cycleMirror();
+                        rebuildWidgets();
+                    }).bounds(insX + pad + halfW + 3, curY, halfW, btnH).build());
+            curY += rowStep;
+        }
+
+        // Transform row 2: Grid Snap + Reset Transform
+        if (curY + btnH <= maxMidY) {
+            addRenderableWidget(Button.builder(
+                    Component.literal(Component.translatable("screen.build_samples.snap").getString()
+                            + ":" + state.gridSnap() + "x"),
+                    btn -> {
+                        state.cycleGridSnap();
+                        rebuildWidgets();
+                    }).bounds(insX + pad, curY, halfW, btnH).build());
+
+            addRenderableWidget(Button.builder(
+                    Component.translatable("screen.build_samples.reset_transform"),
+                    btn -> {
+                        state.resetTransform();
+                        rebuildWidgets();
+                    }).bounds(insX + pad + halfW + 3, curY, halfW, btnH).build());
+            curY += rowStep + 2;
+        }
+
+        var materials = state.materials();
+
+        // ThemePreset picker (7 SAO/medieval themes from MaterialPresets.themeNames())
+        if (curY + btnH <= maxMidY) {
+            String themeVal = materials.themePreset() == null ? "Default" : themeLabel(materials.themePreset());
+            addRenderableWidget(Button.builder(
+                    Component.literal(Component.translatable("screen.build_samples.theme").getString()
+                            + ": " + themeVal),
+                    btn -> {
+                        materials.setThemePreset(cycleOption(MaterialPresets.themeNames(), materials.themePreset()));
+                        state.invalidateCache();
+                        rebuildWidgets();
+                    }).bounds(insX + pad, curY, btnW, btnH).build());
+            curY += rowStep;
+        }
+
+        // Global Wood & Stone pickers (side-by-side when compact, stacked when tall)
+        String woodVal = materials.woodTarget() == null ? "Def" : prettyName(materials.woodTarget());
+        String stoneVal = materials.stoneTarget() == null ? "Def" : prettyName(materials.stoneTarget());
+        if (compact) {
+            if (curY + btnH <= maxMidY) {
+                addRenderableWidget(Button.builder(
+                        Component.literal(Component.translatable("screen.build_samples.wood").getString() + ":" + woodVal),
+                        btn -> {
+                            materials.setWoodTarget(cycleOption(MaterialPresets.woodFamilies(), materials.woodTarget()));
+                            state.invalidateCache();
+                            rebuildWidgets();
+                        }).bounds(insX + pad, curY, halfW, btnH).build());
+
+                addRenderableWidget(Button.builder(
+                        Component.literal(Component.translatable("screen.build_samples.stone").getString() + ":" + stoneVal),
+                        btn -> {
+                            materials.setStoneTarget(cycleOption(MaterialPresets.stoneFamilies(), materials.stoneTarget()));
+                            state.invalidateCache();
+                            rebuildWidgets();
+                        }).bounds(insX + pad + halfW + 3, curY, halfW, btnH).build());
+                curY += rowStep;
+            }
+        } else {
+            if (curY + btnH <= maxMidY) {
+                addRenderableWidget(Button.builder(
+                        Component.literal(Component.translatable("screen.build_samples.wood").getString()
+                                + ": " + (materials.woodTarget() == null ? "Default" : prettyName(materials.woodTarget()))),
+                        btn -> {
+                            materials.setWoodTarget(cycleOption(MaterialPresets.woodFamilies(), materials.woodTarget()));
+                            state.invalidateCache();
+                            rebuildWidgets();
+                        }).bounds(insX + pad, curY, btnW, btnH).build());
+                curY += rowStep;
+            }
+            if (curY + btnH <= maxMidY) {
+                addRenderableWidget(Button.builder(
+                        Component.literal(Component.translatable("screen.build_samples.stone").getString()
+                                + ": " + (materials.stoneTarget() == null ? "Default" : prettyName(materials.stoneTarget()))),
+                        btn -> {
+                            materials.setStoneTarget(cycleOption(MaterialPresets.stoneFamilies(), materials.stoneTarget()));
+                            state.invalidateCache();
+                            rebuildWidgets();
+                        }).bounds(insX + pad, curY, btnW, btnH).build());
+                curY += rowStep;
+            }
+        }
+
+        // Role-specific independent material pickers (@roof, @wall, @floor, @window, etc.)
+        BuildingSample selected = state.selectedSample();
+        if (selected != null) {
+            List<String> roles = ClientSampleStore.rolesOf(selected);
+            int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
+            if (!roles.isEmpty() && slotsAvailable > 0) {
+                boolean needsPaging = roles.size() > slotsAvailable && slotsAvailable >= 2;
+                int perPage = needsPaging ? slotsAvailable - 1 : Math.min(roles.size(), slotsAvailable);
+                int totalPages = Math.max(1, (roles.size() + perPage - 1) / perPage);
+                rolePage = Math.floorMod(rolePage, totalPages);
+                int startIdx = rolePage * perPage;
+                int endIdx = Math.min(roles.size(), startIdx + perPage);
+                for (int i = startIdx; i < endIdx; i++) {
+                    String role = roles.get(i);
+                    String current = materials.roleTarget(role);
+                    String roleVal = current == null ? "Default" : prettyName(current);
+                    addRenderableWidget(Button.builder(
+                            Component.literal("@" + role + ": " + roleVal),
+                            btn -> {
+                                materials.setRoleTarget(role, cycleOption(ROLE_FAMILY_OPTIONS, current));
+                                state.invalidateCache();
+                                rebuildWidgets();
+                            }).bounds(insX + pad, curY, btnW, btnH).build());
+                    curY += rowStep;
+                }
+                if (needsPaging) {
+                    int pageDisplay = rolePage + 1;
+                    addRenderableWidget(Button.builder(
+                            Component.literal("Roles (" + pageDisplay + "/" + totalPages + ") >"),
+                            btn -> {
+                                rolePage = (rolePage + 1) % totalPages;
+                                rebuildWidgets();
+                            }).bounds(insX + pad, curY, btnW, btnH).build());
+                    curY += rowStep;
+                }
+            }
+        }
+
+        // Custom rule input box (pinned above Reset Materials)
+        customRulesBox = new EditBox(font, insX + pad, rulesY, btnW, btnH,
+                Component.translatable("screen.build_samples.custom_rules"));
+        customRulesBox.setMaxLength(256);
+        String hintText = Component.translatable("screen.build_samples.custom_rules_hint").getString();
+        customRulesBox.setHint(Component.literal(truncate(hintText, Math.max(20, btnW - 10))));
+        customRulesBox.setValue(materials.customRules());
+        customRulesBox.setResponder(value -> {
+            materials.setCustomRules(value);
+            state.invalidateCache();
+        });
+        addRenderableWidget(customRulesBox);
+
+        // Reset Materials button
+        addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.reset_materials"),
+                btn -> {
+                    materials.reset();
+                    state.invalidateCache();
+                    rebuildWidgets();
+                }).bounds(insX + pad, resetMatY, btnW, btnH).build());
+
+        // Start / Stop Ghost Preview action button
+        if (state.isPreviewActive()) {
+            addRenderableWidget(Button.builder(
+                    Component.translatable("screen.build_samples.start_preview"),
+                    btn -> startPreviewAndClose())
+                    .bounds(insX + pad, actionY, halfW, actionH).build()).active = selected != null;
+            addRenderableWidget(Button.builder(
+                    Component.translatable("screen.build_samples.stop_preview"),
+                    btn -> {
+                        state.cancelPreview();
+                        rebuildWidgets();
+                    }).bounds(insX + pad + halfW + 3, actionY, halfW, actionH).build());
+        } else {
+            addRenderableWidget(Button.builder(
+                    Component.translatable("screen.build_samples.start_preview"),
+                    btn -> startPreviewAndClose())
+                    .bounds(insX + pad, actionY, btnW, actionH).build()).active = selected != null;
+        }
+    }
+
+    private void initCaptureTab(int margin, int startY) {
+        var state = GhostPreviewState.get();
+        int panelW = Math.min(360, width - margin * 2);
+        int panelX = (width - panelW) / 2;
+
+        int thirdW = (panelW - 24) / 3;
+        addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.capture.set_pos1"),
+                btn -> {
+                    if (minecraft != null && minecraft.player != null && minecraft.level != null) {
+                        state.setCapturePos1(minecraft.player.blockPosition(), minecraft.level.dimension());
+                        captureError = "";
+                        rebuildWidgets();
+                    }
+                }).bounds(panelX + 8, startY + 38, thirdW, 18).build());
+
+        addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.capture.set_pos2"),
+                btn -> {
+                    if (minecraft != null && minecraft.player != null && minecraft.level != null) {
+                        state.setCapturePos2(minecraft.player.blockPosition(), minecraft.level.dimension());
+                        captureError = "";
+                        rebuildWidgets();
+                    }
+                }).bounds(panelX + 12 + thirdW, startY + 38, thirdW, 18).build());
+
+        addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.capture.clear_pos"),
+                btn -> {
+                    state.clearCaptureSelection();
+                    captureError = "";
+                    rebuildWidgets();
+                }).bounds(panelX + 16 + thirdW * 2, startY + 38, thirdW, 18).build());
+
+        captureIdBox = new EditBox(font, panelX + 8, startY + 76, panelW - 16, 18,
+                Component.translatable("screen.build_samples.capture.id"));
+        captureIdBox.setMaxLength(128);
+        captureIdBox.setValue(captureIdText);
+        captureIdBox.setResponder(val -> {
+            captureIdText = val;
+            captureError = "";
+        });
+        addRenderableWidget(captureIdBox);
+
+        addRenderableWidget(Button.builder(
+                Component.literal(Component.translatable("screen.build_samples.capture.category").getString()
+                        + ": " + categoryLabel(captureCategory).getString()),
+                btn -> {
+                    Category[] values = Category.values();
+                    captureCategory = values[(captureCategory.ordinal() + 1) % values.length];
+                    rebuildWidgets();
+                }).bounds(panelX + 8, startY + 102, panelW - 16, 18).build());
+
+        addRenderableWidget(Button.builder(
+                Component.translatable("screen.build_samples.capture.submit"),
+                btn -> submitCapture())
+                .bounds(panelX + 8, startY + 128, panelW - 16, 22).build());
+    }
+
+    private void cycleCategory(int delta) {
+        int idx = ALL_CATEGORIES.indexOf(selectedCategory);
+        if (idx < 0) {
+            idx = 0;
+        }
+        int next = Math.floorMod(idx + delta, ALL_CATEGORIES.size());
+        selectedCategory = ALL_CATEGORIES.get(next);
+        scrollOffset = 0;
+    }
+
+    private void switchTab(boolean toCapture) {
+        captureTab = toCapture;
+        captureError = "";
+        rebuildWidgets();
+    }
+
+    private void startPreviewAndClose() {
+        var state = GhostPreviewState.get();
+        if (state.selectedSample() != null) {
+            state.setPreviewActive(true);
+            onClose();
+        }
+    }
+
+    private void submitCapture() {
+        var state = GhostPreviewState.get();
+        if (minecraft != null && minecraft.level != null) {
+            state.ensureCaptureDimension(minecraft.level.dimension());
+        }
+        BlockPos p1 = state.capturePos1();
+        BlockPos p2 = state.capturePos2();
+        if (p1 == null || p2 == null) {
+            captureError = Component.translatable("screen.build_samples.capture.err_pos").getString();
+            return;
+        }
+        String rawId = captureIdText == null ? "" : captureIdText.strip().toLowerCase(Locale.ROOT);
+        if (rawId.isEmpty()) {
+            captureError = Component.translatable("screen.build_samples.capture.err_id").getString();
+            return;
+        }
+        String normalized = rawId.contains(":") ? rawId : "custom:" + rawId;
+        Identifier id = Identifier.tryParse(normalized);
+        if (id == null || id.getPath().isEmpty()) {
+            captureError = Component.translatable("screen.build_samples.capture.err_id").getString();
+            return;
+        }
+        ClientNetworkHandler.sendCapture(id, captureCategory, p1, p2);
+        captureTab = false;
+        rebuildWidgets();
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        graphics.fill(0, 0, width, height, 0xCC0B111C);
+        graphics.fill(0, 0, width, topBarBottom, 0xEE111A2B);
+        graphics.horizontalLine(0, width, topBarBottom, 0xFF28374E);
+
+        if (captureTab) {
+            renderCapturePanel(graphics);
+        } else {
+            renderBrowsePanels(graphics, mouseX, mouseY);
+        }
+
+        super.extractRenderState(graphics, mouseX, mouseY, delta);
+    }
+
+    private void renderBrowsePanels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        var state = GhostPreviewState.get();
+        var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery);
+
+        // Left sample grid backdrop
+        graphics.fill(gridX, gridY, gridX + gridW, gridY + gridH, 0xAA0E1624);
+        graphics.outline(gridX, gridY, gridW, gridH, 0xFF233248);
+
+        int cardW = (gridW - (gridCols + 1) * CARD_GAP) / gridCols;
+        int totalRows = (filtered.size() + gridCols - 1) / gridCols;
+        int contentH = totalRows * (CARD_HEIGHT + CARD_GAP) + CARD_GAP;
+        int maxScroll = Math.max(0, contentH - gridH);
+        scrollOffset = Math.max(0, Math.min(scrollOffset, maxScroll));
+
+        graphics.enableScissor(gridX + 1, gridY + 1, gridX + gridW - 1, gridY + gridH - 1);
+        if (filtered.isEmpty()) {
+            graphics.centeredText(font, Component.translatable("screen.build_samples.no_matches"),
+                    gridX + gridW / 2, gridY + 24, 0xFF94A3B8);
+        } else {
+            for (int i = 0; i < filtered.size(); i++) {
+                BuildingSample sample = filtered.get(i);
+                int row = i / gridCols;
+                int col = i % gridCols;
+                int cx = gridX + CARD_GAP + col * (cardW + CARD_GAP);
+                int cy = gridY + CARD_GAP + row * (CARD_HEIGHT + CARD_GAP) - scrollOffset;
+                if (cy + CARD_HEIGHT < gridY || cy > gridY + gridH) {
+                    continue;
+                }
+                boolean selected = state.selectedSample() != null && state.selectedSample().id().equals(sample.id());
+                boolean hovered = mouseX >= cx && mouseX < cx + cardW && mouseY >= cy && mouseY < cy + CARD_HEIGHT
+                        && mouseY >= gridY && mouseY <= gridY + gridH;
+                int bg = selected ? 0xDD17304A : (hovered ? 0xCC182538 : 0xBB111B2B);
+                int border = selected ? 0xFF38D9FF : (hovered ? 0xFF476285 : 0xFF223146);
+
+                graphics.fill(cx, cy, cx + cardW, cy + CARD_HEIGHT, bg);
+                graphics.outline(cx, cy, cardW, CARD_HEIGHT, border);
+
+                graphics.item(ClientSampleStore.iconFor(sample), cx + 5, cy + 12);
+
+                String name = truncate(prettyName(sample.id().getPath()), cardW - 28);
+                var dims = ClientSampleStore.dimensionsOf(sample);
+                String meta = categoryLabel(sample.category()).getString() + " | " + dims.label()
+                        + " (" + sample.cells().size() + ")";
+                graphics.text(font, name, cx + 25, cy + 7, selected ? 0xFF7CE8FF : 0xFFF1F5F9, true);
+                graphics.text(font, truncate(meta, cardW - 28), cx + 25, cy + 19, 0xFF94A3B8, false);
+                graphics.text(font, truncate(sample.id().getNamespace(), cardW - 28), cx + 25, cy + 29, 0xFF64748B, false);
+            }
+        }
+        graphics.disableScissor();
+
+        // Right inspector panel backdrop & header
+        graphics.fill(insX, insY, insX + insW, insY + insH, 0xCC101929);
+        graphics.outline(insX, insY, insW, insH, 0xFF28374E);
+
+        boolean compact = width < 460 || height < 290;
+        BuildingSample selected = state.selectedSample();
+        if (selected != null) {
+            var dims = ClientSampleStore.dimensionsOf(selected);
+            graphics.text(font, truncate(prettyName(selected.id().getPath()), insW - 12),
+                    insX + 6, insY + 4, 0xFF7CE8FF, true);
+            String info = categoryLabel(selected.category()).getString() + " | " + dims.label()
+                    + " | " + selected.cells().size() + " blk";
+            graphics.text(font, truncate(info, insW - 12),
+                    insX + 6, insY + 14, 0xFFCBD5E1, false);
+            if (!compact) {
+                graphics.text(font, truncate(selected.id().toString(), insW - 12),
+                        insX + 6, insY + 24, 0xFF94A3B8, false);
+            }
+        } else {
+            graphics.text(font, Component.translatable("screen.build_samples.select_prompt"),
+                    insX + 6, insY + 8, 0xFF94A3B8, false);
+        }
+    }
+
+    private void renderCapturePanel(GuiGraphicsExtractor graphics) {
+        var state = GhostPreviewState.get();
+        int panelW = Math.min(360, width - margin * 2);
+        int panelX = (width - panelW) / 2;
+        int panelY = topBarBottom + 4;
+        int panelH = Math.min(182, height - panelY - margin);
+
+        graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xCC101929);
+        graphics.outline(panelX, panelY, panelW, panelH, 0xFF4ADE80);
+
+        graphics.text(font, Component.translatable("screen.build_samples.capture.header"),
+                panelX + 8, panelY + 8, 0xFF86EFAC, true);
+
+        BlockPos p1 = state.capturePos1();
+        BlockPos p2 = state.capturePos2();
+        String posText;
+        if (p1 == null && p2 == null) {
+            posText = Component.translatable("screen.build_samples.capture.hint_hotkey").getString();
+        } else if (p1 != null && p2 == null) {
+            posText = "Pos1: " + p1.toShortString() + "  |  Pos2: (not set)";
+        } else if (p1 == null) {
+            posText = "Pos1: (not set)  |  Pos2: " + p2.toShortString();
+        } else {
+            long w = Math.abs((long) p2.getX() - p1.getX()) + 1;
+            long h = Math.abs((long) p2.getY() - p1.getY()) + 1;
+            long l = Math.abs((long) p2.getZ() - p1.getZ()) + 1;
+            long vol = w * h * l;
+            posText = p1.toShortString() + " -> " + p2.toShortString() + " (" + w + "x" + h + "x" + l + ", " + vol + ")";
+        }
+        graphics.text(font, truncate(posText, panelW - 16), panelX + 8, panelY + 22, 0xFFE2E8F0, false);
+
+        graphics.text(font, Component.translatable("screen.build_samples.capture.id_label"),
+                panelX + 8, panelY + 64, 0xFFCBD5E1, false);
+
+        if (!captureError.isEmpty()) {
+            graphics.text(font, truncate(captureError, panelW - 16), panelX + 8, panelY + 158, 0xFFF87171, true);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (!captureTab && event.button() == InputConstants.MOUSE_BUTTON_LEFT
+                && event.x() >= gridX && event.x() < gridX + gridW
+                && event.y() >= gridY && event.y() < gridY + gridH) {
+            var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery);
+            int cardW = (gridW - (gridCols + 1) * CARD_GAP) / gridCols;
+            for (int i = 0; i < filtered.size(); i++) {
+                int row = i / gridCols;
+                int col = i % gridCols;
+                int cx = gridX + CARD_GAP + col * (cardW + CARD_GAP);
+                int cy = gridY + CARD_GAP + row * (CARD_HEIGHT + CARD_GAP) - scrollOffset;
+                if (event.x() >= cx && event.x() < cx + cardW && event.y() >= cy && event.y() < cy + CARD_HEIGHT) {
+                    BuildingSample clicked = filtered.get(i);
+                    long now = System.currentTimeMillis();
+                    boolean isDouble = doubleClick
+                            || (clicked.id().equals(lastClickedId) && (now - lastCardClickMs) < 350L);
+                    lastClickedId = clicked.id();
+                    lastCardClickMs = now;
+                    rolePage = 0;
+                    GhostPreviewState.get().selectSample(clicked, isDouble);
+                    if (isDouble) {
+                        onClose();
+                    } else {
+                        rebuildWidgets();
+                    }
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (!captureTab && mouseX >= gridX && mouseX < gridX + gridW
+                && mouseY >= gridY && mouseY < gridY + gridH) {
+            scrollOffset -= (int) (scrollY * 24);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    private String truncate(String text, int maxWidth) {
+        if (font.width(text) <= maxWidth) {
+            return text;
+        }
+        String ellipsis = "...";
+        int limit = Math.max(0, maxWidth - font.width(ellipsis));
+        return font.plainSubstrByWidth(text, limit) + ellipsis;
+    }
+
+    private static Component categoryLabel(Category cat) {
+        return cat == null
+                ? Component.translatable("category.build_samples.all")
+                : Component.translatable("category.build_samples." + cat.getSerializedName());
+    }
+
+    private static String themeLabel(String themeName) {
+        String key = "theme.build_samples." + themeName;
+        String translated = Component.translatable(key).getString();
+        return translated.equals(key) ? prettyName(themeName.replaceFirst("^theme_", "")) : translated;
+    }
+
+    private static String cycleOption(List<String> options, String current) {
+        if (options.isEmpty()) {
+            return null;
+        }
+        if (current == null) {
+            return options.getFirst();
+        }
+        int idx = options.indexOf(current);
+        if (idx < 0 || idx + 1 >= options.size()) {
+            return null;
+        }
+        return options.get(idx + 1);
+    }
+
+    private static String prettyName(String raw) {
+        String[] parts = raw.replace(':', ' ').split("_");
+        var sb = new StringBuilder();
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (!sb.isEmpty()) {
+                sb.append(' ');
+            }
+            sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+        }
+        return sb.toString();
+    }
+
+    private static List<Category> buildCategoryOptions() {
+        var list = new ArrayList<Category>(Category.values().length + 1);
+        list.add(null);
+        list.addAll(List.of(Category.values()));
+        return Collections.unmodifiableList(list);
+    }
+
+    private static List<String> buildRoleFamilyOptions() {
+        var list = new ArrayList<String>();
+        list.addAll(MaterialPresets.woodFamilies());
+        list.addAll(MaterialPresets.stoneFamilies());
+        return List.copyOf(list);
+    }
+}

@@ -1,0 +1,168 @@
+package dev.buildsamples.network;
+
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import java.util.List;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+
+public final class BuildSamplesPayloads {
+    private static final int MAX_SYNC_PAYLOAD_BYTES = 8 * 1024 * 1024;
+    private static boolean registered;
+
+    private BuildSamplesPayloads() {}
+
+    public static void register() {
+        if (registered) {
+            return;
+        }
+        registered = true;
+        PayloadTypeRegistry.clientboundPlay().registerLarge(
+                SyncSamplesPayload.TYPE, SyncSamplesPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
+        PayloadTypeRegistry.clientboundPlay().register(
+                ActionFeedbackPayload.TYPE, ActionFeedbackPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                RequestSyncPayload.TYPE, RequestSyncPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                PlaceSamplePayload.TYPE, PlaceSamplePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                CaptureSamplePayload.TYPE, CaptureSamplePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                HistoryActionPayload.TYPE, HistoryActionPayload.STREAM_CODEC);
+    }
+
+    private static final StreamCodec<RegistryFriendlyByteBuf, Rotation> ROTATION_CODEC =
+            ByteBufCodecs.VAR_INT.map(
+                    idx -> Rotation.values()[Math.floorMod(idx, Rotation.values().length)],
+                    Rotation::ordinal).cast();
+
+    private static final StreamCodec<RegistryFriendlyByteBuf, Mirror> MIRROR_CODEC =
+            ByteBufCodecs.VAR_INT.map(
+                    idx -> Mirror.values()[Math.floorMod(idx, Mirror.values().length)],
+                    Mirror::ordinal).cast();
+
+    private static final StreamCodec<RegistryFriendlyByteBuf, Category> CATEGORY_CODEC =
+            ByteBufCodecs.VAR_INT.map(
+                    idx -> Category.values()[Math.floorMod(idx, Category.values().length)],
+                    Category::ordinal).cast();
+
+    public record SyncSamplesPayload(List<BuildingSample> samples, int undoCount, int redoCount)
+            implements CustomPacketPayload {
+        public static final Type<SyncSamplesPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "sync_samples"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncSamplesPayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        ByteBufCodecs.fromCodec(BuildingSample.CODEC).apply(ByteBufCodecs.list()),
+                        SyncSamplesPayload::samples,
+                        ByteBufCodecs.VAR_INT, SyncSamplesPayload::undoCount,
+                        ByteBufCodecs.VAR_INT, SyncSamplesPayload::redoCount,
+                        SyncSamplesPayload::new);
+
+        public SyncSamplesPayload {
+            samples = List.copyOf(samples);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ActionFeedbackPayload(boolean success, String message, int undoCount, int redoCount)
+            implements CustomPacketPayload {
+        public static final Type<ActionFeedbackPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "action_feedback"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ActionFeedbackPayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        ByteBufCodecs.BOOL, ActionFeedbackPayload::success,
+                        ByteBufCodecs.STRING_UTF8, ActionFeedbackPayload::message,
+                        ByteBufCodecs.VAR_INT, ActionFeedbackPayload::undoCount,
+                        ByteBufCodecs.VAR_INT, ActionFeedbackPayload::redoCount,
+                        ActionFeedbackPayload::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record RequestSyncPayload() implements CustomPacketPayload {
+        public static final Type<RequestSyncPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "request_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestSyncPayload> STREAM_CODEC =
+                StreamCodec.unit(new RequestSyncPayload());
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record PlaceSamplePayload(Identifier sampleId, BlockPos origin, Rotation rotation, Mirror mirror,
+                                     List<String> rules) implements CustomPacketPayload {
+        public static final Type<PlaceSamplePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "place_sample"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlaceSamplePayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        Identifier.STREAM_CODEC, PlaceSamplePayload::sampleId,
+                        BlockPos.STREAM_CODEC, PlaceSamplePayload::origin,
+                        ROTATION_CODEC, PlaceSamplePayload::rotation,
+                        MIRROR_CODEC, PlaceSamplePayload::mirror,
+                        ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(64)), PlaceSamplePayload::rules,
+                        PlaceSamplePayload::new);
+
+        public PlaceSamplePayload {
+            origin = origin.immutable();
+            rules = List.copyOf(rules);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record CaptureSamplePayload(Identifier sampleId, Category category, BlockPos from, BlockPos to)
+            implements CustomPacketPayload {
+        public static final Type<CaptureSamplePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "capture_sample"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CaptureSamplePayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        Identifier.STREAM_CODEC, CaptureSamplePayload::sampleId,
+                        CATEGORY_CODEC, CaptureSamplePayload::category,
+                        BlockPos.STREAM_CODEC, CaptureSamplePayload::from,
+                        BlockPos.STREAM_CODEC, CaptureSamplePayload::to,
+                        CaptureSamplePayload::new);
+
+        public CaptureSamplePayload {
+            from = from.immutable();
+            to = to.immutable();
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record HistoryActionPayload(boolean redo) implements CustomPacketPayload {
+        public static final Type<HistoryActionPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "history_action"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, HistoryActionPayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        ByteBufCodecs.BOOL, HistoryActionPayload::redo,
+                        HistoryActionPayload::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+}

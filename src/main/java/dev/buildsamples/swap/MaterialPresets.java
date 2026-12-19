@@ -43,12 +43,37 @@ public final class MaterialPresets {
         private static final List<String> NAMES = Stream.concat(themeNames().stream(), SWAP_NAMES.stream()).toList();
     }
 
+    public static List<String> woodFamilies() {
+        return List.copyOf(WOOD.keySet());
+    }
+
+    public static List<String> stoneFamilies() {
+        return List.copyOf(STONE.keySet());
+    }
+
+    public static Optional<String> woodFamilyOf(Block block) {
+        return familyOf(WOOD, block);
+    }
+
+    public static Optional<String> stoneFamilyOf(Block block) {
+        return familyOf(STONE, block);
+    }
+
+    private static Optional<String> familyOf(Map<String, Map<String, Block>> families, Block block) {
+        for (var entry : families.entrySet()) {
+            if (entry.getValue().containsValue(block)) {
+                return Optional.of(entry.getKey());
+            }
+        }
+        return Optional.empty();
+    }
+
     public static Optional<Replacement> find(String name) {
         if (isTheme(name)) {
             return ThemePresets.find(name);
         }
         String[] pair = name.split("_to_", -1);
-        if (pair.length != 2 || pair[0].equals(pair[1])) {
+        if (pair.length != 2) {
             return Optional.empty();
         }
         for (var families : FAMILIES) {

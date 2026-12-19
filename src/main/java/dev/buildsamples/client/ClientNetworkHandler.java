@@ -1,0 +1,121 @@
+package dev.buildsamples.client;
+
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
+import java.util.List;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+
+public final class ClientNetworkHandler {
+    private ClientNetworkHandler() {}
+
+    public static void register() {
+        ClientPlayNetworking.registerGlobalReceiver(SyncSamplesPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> {
+                    ClientSampleStore.get().updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
+                    var state = GhostPreviewState.get();
+                    if (state.selectedSample() != null) {
+                        var store = ClientSampleStore.get();
+                        store.find(state.selectedSample().id()).ifPresentOrElse(
+                                state::refreshSample,
+                                () -> {
+                                    state.cancelPreview();
+                                    state.selectSample(store.all().isEmpty() ? null : store.all().getFirst(), false);
+                                });
+                    }
+                }));
+
+        ClientPlayNetworking.registerGlobalReceiver(ActionFeedbackPayload.TYPE, (payload, context) ->
+                context.client().execute(() ->
+                        ClientSampleStore.get().setFeedback(
+                                payload.success(), payload.message(), payload.undoCount(), payload.redoCount())));
+
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
+                client.execute(() -> {
+                    if (ClientPlayNetworking.canSend(RequestSyncPayload.TYPE)) {
+                        ClientPlayNetworking.send(new RequestSyncPayload());
+                    }
+                }));
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
+                client.execute(() -> {
+                    ClientSampleStore.get().resetToBuiltIns();
+                    GhostPreviewState.get().cancelPreview();
+                    GhostPreviewState.get().selectSample(null, false);
+                    GhostPreviewState.get().clearCaptureSelection();
+                }));
+    }
+
+    public static void sendPlace(BuildingSample sample, BlockPos origin, Rotation rotation, Mirror mirror,
+                                 List<String> ruleTokens) {
+        if (ClientPlayNetworking.canSend(PlaceSamplePayload.TYPE)) {
+            ClientPlayNetworking.send(new PlaceSamplePayload(sample.id(), origin, rotation, mirror, ruleTokens));
+            return;
+        }
+        // Fallback for servers that only have command support
+        var mc = Minecraft.getInstance();
+        if (mc.player != null && mc.player.connection != null) {
+            String rot = switch (rotation) {
+                case NONE -> "0";
+                case CLOCKWISE_90 -> "90";
+                case CLOCKWISE_180 -> "180";
+                case COUNTERCLOCKWISE_90 -> "270";
+            };
+            String mir = switch (mirror) {
+                case NONE -> "none";
+                case FRONT_BACK -> "x";
+                case LEFT_RIGHT -> "z";
+            };
+            StringBuilder cmd = new StringBuilder("buildsamples place ")
+                    .append(sample.id()).append(' ')
+                    .append(origin.getX()).append(' ').append(origin.getY()).append(' ').append(origin.getZ())
+                    .append(' ').append(rot).append(' ').append(mir);
+            if (!ruleTokens.isEmpty()) {
+                cmd.append(" with ").append(String.join(" ", ruleTokens));
+            }
+            mc.player.connection.sendCommand(cmd.toString());
+        } else {
+            ClientSampleStore.get().showClientNotice(false, "Server does not have Build Samples installed");
+        }
+    }
+
+    public static void sendCapture(Identifier sampleId, Category category, BlockPos from, BlockPos to) {
+        if (ClientPlayNetworking.canSend(CaptureSamplePayload.TYPE)) {
+            ClientPlayNetworking.send(new CaptureSamplePayload(sampleId, category, from, to));
+            return;
+        }
+        var mc = Minecraft.getInstance();
+        if (mc.player != null && mc.player.connection != null) {
+            String cmd = "buildsamples capture " + sampleId + " " + category.getSerializedName()
+                    + " " + from.getX() + " " + from.getY() + " " + from.getZ()
+                    + " " + to.getX() + " " + to.getY() + " " + to.getZ();
+            mc.player.connection.sendCommand(cmd);
+        } else {
+            ClientSampleStore.get().showClientNotice(false, "Server does not have Build Samples installed");
+        }
+    }
+
+    public static void sendHistory(boolean redo) {
+        if (ClientPlayNetworking.canSend(HistoryActionPayload.TYPE)) {
+            ClientPlayNetworking.send(new HistoryActionPayload(redo));
+            return;
+        }
+        var mc = Minecraft.getInstance();
+        if (mc.player != null && mc.player.connection != null) {
+            mc.player.connection.sendCommand(redo ? "buildsamples redo" : "buildsamples undo");
+        } else {
+            ClientSampleStore.get().showClientNotice(false, "Server does not have Build Samples installed");
+        }
+    }
+}
