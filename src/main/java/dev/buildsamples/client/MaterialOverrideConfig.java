@@ -334,6 +334,10 @@ public final class MaterialOverrideConfig {
             }
         }
 
+        if (sampleRoles.contains("roof")) {
+            MaterialPresets.roofRoleToken("roof", roofFamily).ifPresent(tokens::add);
+        }
+
         // Optional custom rules (evaluated before global presets & theme so explicit rules win;
         // skip @role=... rules whose role does not exist on the currently selected sample)
         if (!customRules.isEmpty()) {
@@ -350,10 +354,6 @@ public final class MaterialOverrideConfig {
                 }
                 tokens.add(token);
             }
-        }
-
-        if (sampleRoles.contains("roof")) {
-            MaterialPresets.roofRoleToken("roof", roofFamily).ifPresent(tokens::add);
         }
 
         // Global wood preset

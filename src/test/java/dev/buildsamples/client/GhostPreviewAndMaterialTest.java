@@ -19,6 +19,8 @@ import dev.buildsamples.swap.MaterialPaletteStore;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.OptionalInt;
 import net.minecraft.SharedConstants;
@@ -34,6 +36,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class GhostPreviewAndMaterialTest {
     @BeforeAll
@@ -150,6 +153,27 @@ class GhostPreviewAndMaterialTest {
         assertEquals("dark_oak", loaded.roofFamily());
         var rules = ReplacementParser.parse(loaded.buildRuleTokens(sample), sample, null);
         assertSame(Blocks.DARK_OAK_STAIRS, Replacement.apply(rules, cell).getBlock());
+    }
+
+    @Test
+    void savedRoofFamilyKeepsPriorityOverAnOverlappingCustomRule(@TempDir Path directory) throws IOException {
+        var cell = new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_STAIRS.defaultBlockState(), "roof");
+        var sample = new BuildingSample(Identifier.parse("build_samples:roof_precedence"), BuildingSample.Category.ROOF,
+                List.of(cell));
+        var config = new MaterialOverrideConfig();
+        config.setRoofFamily("dark_oak");
+        config.setCustomRules("minecraft:spruce_stairs=minecraft:iron_block");
+        var palette = config.toPalette("roof_precedence", "Roof Precedence");
+        var store = new MaterialPaletteStore(directory);
+        store.save(palette);
+        var loaded = new MaterialOverrideConfig();
+        loaded.applyPalette(store.find(palette.id()).orElseThrow());
+
+        for (var rules : List.of(ReplacementParser.parse(config.buildRuleTokens(sample), sample, null),
+                ReplacementParser.parse(loaded.buildRuleTokens(sample), sample, null),
+                ReplacementParser.parse(List.of("palette:" + palette.id()), sample, null, store))) {
+            assertSame(Blocks.DARK_OAK_STAIRS, Replacement.apply(rules, cell).getBlock());
+        }
     }
 
     @Test

@@ -247,6 +247,10 @@ public record MaterialPalette(
             }
         }
 
+        if (sampleRoles.contains("roof")) {
+            MaterialPresets.roofRoleToken("roof", roofFamily).ifPresent(tokens::add);
+        }
+
         if (!customRules.isEmpty()) {
             for (String token : customRules.split("\\s+")) {
                 if (token.isEmpty()) {
@@ -260,10 +264,6 @@ public record MaterialPalette(
                 }
                 tokens.add(token);
             }
-        }
-
-        if (sampleRoles.contains("roof")) {
-            MaterialPresets.roofRoleToken("roof", roofFamily).ifPresent(tokens::add);
         }
 
         if (wood != null && woodSet.contains(wood)) {
