@@ -205,6 +205,7 @@
   "screen.build_samples.capture.category": "Category",
   "screen.build_samples.capture.submit": "Capture & Register Sample",
   "screen.build_samples.capture.save_edit": "Save",
+  "screen.build_samples.capture.cancel_edit": "Cancel Edit",
   "screen.build_samples.edit": "Edit",
   "hud.build_samples.save_edit": "Edit the blocks, then press %s and click Save",
   "screen.build_samples.capture.err_pos": "Set both Pos 1 and Pos 2 first.",

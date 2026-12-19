@@ -422,11 +422,17 @@ public final class GhostPreviewState {
         this.captureDimension = pos == null && capturePos1 == null ? null : dimension;
     }
 
-    public void clearCaptureSelection() {
+    public void clearCaptureBounds() {
         this.capturePos1 = null;
         this.capturePos2 = null;
-        this.captureDimension = null;
+        if (editingSampleId == null) {
+            this.captureDimension = null;
+        }
+    }
+
+    public void clearCaptureSelection() {
         this.editingSampleId = null;
+        clearCaptureBounds();
     }
 
     public int cycleCaptureCorner(BlockPos pos) {

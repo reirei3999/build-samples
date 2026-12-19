@@ -205,6 +205,7 @@
   "screen.build_samples.capture.category": "カテゴリ",
   "screen.build_samples.capture.submit": "選択範囲をサンプル登録",
   "screen.build_samples.capture.save_edit": "保存",
+  "screen.build_samples.capture.cancel_edit": "編集をキャンセル",
   "screen.build_samples.edit": "編集",
   "hud.build_samples.save_edit": "ブロックを編集し、%s キーを押して保存をクリック",
   "screen.build_samples.capture.err_pos": "先に Pos1 と Pos2 の両方を指定してください。",

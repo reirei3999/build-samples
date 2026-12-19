@@ -682,7 +682,7 @@ public final class SampleBrowserScreen extends Screen {
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.capture.clear_pos"),
                 btn -> {
-                    state.clearCaptureSelection();
+                    state.clearCaptureBounds();
                     captureError = "";
                     rebuildWidgets();
                 }).bounds(panelX + 16 + thirdW * 2, cornerY, thirdW, buttonH).build());
@@ -728,7 +728,16 @@ public final class SampleBrowserScreen extends Screen {
                 Component.translatable(editingSampleId == null
                         ? "screen.build_samples.capture.submit" : "screen.build_samples.capture.save_edit"),
                 btn -> submitCapture())
-                .bounds(panelX + 8, startY + layout.submitY(), panelW - 16, layout.submitHeight()).build());
+                .bounds(panelX + 8, startY + layout.submitY(),
+                        editingSampleId == null ? panelW - 16 : halfW, layout.submitHeight()).build());
+        if (editingSampleId != null) {
+            addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.capture.cancel_edit"),
+                    btn -> {
+                        state.clearCaptureSelection();
+                        switchTab(false);
+                    }).bounds(panelX + 12 + halfW, startY + layout.submitY(),
+                            panelW - 20 - halfW, layout.submitHeight()).build());
+        }
     }
 
     record CapturePanelLayout(boolean compact, int panelHeight, int buttonHeight, int cornerY, int idLabelY,
