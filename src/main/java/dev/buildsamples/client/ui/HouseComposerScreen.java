@@ -58,7 +58,7 @@ final class HouseComposerScreen extends Screen {
             var parts = HouseComposer.parts(base);
             String part = parts.get(partIndex);
             cycleRow(x, 61, panel, partLabel(part), delta -> partIndex = Math.floorMod(partIndex + delta, parts.size()));
-            var donors = ClientSampleStore.get().filter(HouseComposer.donorCategory(part), "");
+            var donors = ClientSampleStore.get().filter(HouseComposer.donorCategory(part), "", false);
             var donor = selections.get(part);
             var label = donor == null ? Component.translatable("screen.build_samples.compose.original") : Component.literal(donor.toString());
             cycleRow(x, 85, panel, label, delta -> {

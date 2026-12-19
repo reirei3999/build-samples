@@ -18,9 +18,10 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import dev.buildsamples.BuildSamples;
+import dev.buildsamples.api.BuildEditEvents.Edit;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
-import dev.buildsamples.history.EditHistory;
 import dev.buildsamples.importer.SchematicImporter;
 import dev.buildsamples.network.ServerNetworkHandler;
 import dev.buildsamples.placement.BuildEdits;
@@ -39,7 +40,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -59,11 +59,6 @@ public final class SampleCommands {
     private SampleCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, SampleRegistry registry) {
-        register(dispatcher, registry, new EditHistory());
-    }
-
-    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, SampleRegistry registry,
-                                EditHistory history) {
         dispatcher.register(literal("buildsamples")
                 .then(literal("list")
                         .executes(ctx -> list(ctx.getSource(), registry, null, 1))
@@ -82,36 +77,37 @@ public final class SampleCommands {
                                 .executes(ctx -> presets(ctx.getSource(), getString(ctx, "prefix"), 1))
                                 .then(literal("page").then(argument("page", integer(1)).executes(ctx ->
                                         presets(ctx.getSource(), getString(ctx, "prefix"), getInteger(ctx, "page")))))))
-                .then(literal("capture").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(literal("capture")
                         .then(argument("sample", id())
                                 .then(category().then(argument("from", blockPos()).then(argument("to", blockPos())
                                         .executes(ctx -> run(ctx, () -> capture(ctx, registry))))))))
-                .then(literal("import").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(literal("import")
                         .executes(ctx -> run(ctx, () -> listSchematics(ctx.getSource())))
                         .then(argument("file", string())
-                                .suggests((ctx, builder) -> suggestSchematics(builder).buildFuture())
+                                .suggests((ctx, builder) -> BuildSamples.config().permits(ctx.getSource())
+                                        ? suggestSchematics(builder).buildFuture() : builder.buildFuture())
                                 .executes(ctx -> run(ctx, () -> importSample(ctx, registry, Category.OTHER, false)))
                                 .then(category()
                                         .executes(ctx -> run(ctx, () -> importSample(ctx, registry, category(ctx), false)))
                                         .then(argument("sample", id()).executes(ctx ->
                                                 run(ctx, () -> importSample(ctx, registry, category(ctx), true)))))))
-                .then(literal("place").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .then(placeArguments(registry, history)))
-                .then(literal("swap").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(literal("place")
+                        .then(placeArguments(registry)))
+                .then(literal("swap")
                         .then(argument("from", blockPos()).then(argument("to", blockPos()).then(rules(null)
-                                .executes(ctx -> run(ctx, () -> swap(ctx, history)))))))
-                .then(literal("undo").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), history, false))))
-                .then(literal("redo").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), history, true)))));
+                                .executes(ctx -> run(ctx, () -> swap(ctx)))))))
+                .then(literal("confirm").executes(ctx -> run(ctx, () -> confirm(ctx.getSource()))))
+                .then(literal("undo")
+                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), false))))
+                .then(literal("redo")
+                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), true)))));
     }
 
-    private static RequiredArgumentBuilder<CommandSourceStack, Identifier> placeArguments(
-            SampleRegistry registry, EditHistory history) {
-        var origin = placement(argument("origin", blockPos()), registry, history, false, false);
-        var rotation = placement(argument("rotation", word()), registry, history, true, false)
+    private static RequiredArgumentBuilder<CommandSourceStack, Identifier> placeArguments(SampleRegistry registry) {
+        var origin = placement(argument("origin", blockPos()), registry, false, false);
+        var rotation = placement(argument("rotation", word()), registry, true, false)
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ROTATIONS.keySet(), builder));
-        var mirror = placement(argument("mirror", word()), registry, history, true, true)
+        var mirror = placement(argument("mirror", word()), registry, true, true)
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(MIRRORS.keySet(), builder));
         return argument("sample", id())
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
@@ -120,11 +116,11 @@ public final class SampleCommands {
     }
 
     private static <T> RequiredArgumentBuilder<CommandSourceStack, T> placement(
-            RequiredArgumentBuilder<CommandSourceStack, T> node, SampleRegistry registry, EditHistory history,
+            RequiredArgumentBuilder<CommandSourceStack, T> node, SampleRegistry registry,
             boolean hasRotation, boolean hasMirror) {
-        return node.executes(ctx -> run(ctx, () -> place(ctx, registry, history, hasRotation, hasMirror, false)))
+        return node.executes(ctx -> run(ctx, () -> place(ctx, registry, hasRotation, hasMirror, false)))
                 .then(literal("with").then(rules(registry).executes(ctx ->
-                        run(ctx, () -> place(ctx, registry, history, hasRotation, hasMirror, true)))));
+                        run(ctx, () -> place(ctx, registry, hasRotation, hasMirror, true)))));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> category() {
@@ -189,6 +185,7 @@ public final class SampleCommands {
 
     private static int capture(CommandContext<CommandSourceStack> ctx, SampleRegistry registry) {
         var source = ctx.getSource();
+        BuildSamples.config().checkPermission(source);
         var sample = SampleCapture.capture(source.getLevel(), getId(ctx, "sample"), category(ctx),
                 getBlockPos(ctx, "from"), getBlockPos(ctx, "to"));
         registry.register(source.getServer(), sample);
@@ -198,6 +195,7 @@ public final class SampleCommands {
     }
 
     private static int listSchematics(CommandSourceStack source) throws IOException {
+        BuildSamples.config().checkPermission(source);
         var dir = SchematicImporter.defaultDirectory();
         var files = SchematicImporter.listFiles(dir);
         var names = files.isEmpty() ? "none" : String.join(", ", files);
@@ -223,10 +221,13 @@ public final class SampleCommands {
     private static int importSample(CommandContext<CommandSourceStack> ctx, SampleRegistry registry,
                                     Category category, boolean explicitId) throws IOException {
         var source = ctx.getSource();
+        var config = BuildSamples.config();
+        config.checkPermission(source);
+        config.checkDimension(source.getLevel().dimension().identifier());
         String filename = getString(ctx, "file");
         var file = SchematicImporter.resolveFile(SchematicImporter.defaultDirectory(), filename);
         var id = explicitId ? getId(ctx, "sample") : SchematicImporter.defaultSampleId(filename);
-        var sample = SchematicImporter.importFile(file, id, category);
+        var sample = SchematicImporter.importFile(file, id, category, config.maxBlockVolume());
         registry.register(source.getServer(), sample);
         ServerNetworkHandler.broadcastSamples(source.getServer());
         source.sendSuccess(() -> Component.literal("Imported " + id + " (" + category.getSerializedName()
@@ -234,36 +235,52 @@ public final class SampleCommands {
         return sample.cells().size();
     }
 
-    private static int place(CommandContext<CommandSourceStack> ctx, SampleRegistry registry, EditHistory history,
+    private static int place(CommandContext<CommandSourceStack> ctx, SampleRegistry registry,
                              boolean hasRotation, boolean hasMirror, boolean useRules) {
         var source = ctx.getSource();
+        BuildSamples.config().checkPermission(source);
         Identifier id = getId(ctx, "sample");
         BuildingSample sample = registry.find(source.getServer(), id)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + id));
         var rules = useRules
                 ? ReplacementParser.parse(getString(ctx, "rules"), sample, source.registryAccess())
                 : List.<Replacement>of();
-        var edit = BuildEdits.place(source.getLevel(), sample, getBlockPos(ctx, "origin"),
+        var plan = BuildEdits.planPlacement(source.getLevel(), sample, getBlockPos(ctx, "origin"),
                 new SampleTransform(hasRotation ? rotation(ctx) : Rotation.NONE, hasMirror ? mirror(ctx) : Mirror.NONE),
-                rules, actor(source));
-        recordHistory(source, history, edit, "Place " + id);
+                rules);
+        String label = "Place " + id;
+        var edit = BuildSamples.confirmations().apply(source.getLevel(), actor(source), plan, label);
+        recordHistory(source, edit, label);
         return reportChanges(source, "Placed " + id, edit.changes().size());
     }
 
-    private static int swap(CommandContext<CommandSourceStack> ctx, EditHistory history) {
+    private static int swap(CommandContext<CommandSourceStack> ctx) {
         var source = ctx.getSource();
+        BuildSamples.config().checkPermission(source);
         var rules = ReplacementParser.parse(getString(ctx, "rules"), null, source.registryAccess());
-        var edit = BuildEdits.swap(source.getLevel(), getBlockPos(ctx, "from"), getBlockPos(ctx, "to"), rules, actor(source));
-        recordHistory(source, history, edit, "Swap region");
+        var plan = BuildEdits.planRegionSwap(source.getLevel(), getBlockPos(ctx, "from"), getBlockPos(ctx, "to"), rules);
+        String label = "Swap region";
+        var edit = BuildSamples.confirmations().apply(source.getLevel(), actor(source), plan, label);
+        recordHistory(source, edit, label);
         return reportChanges(source, "Swapped region materials", edit.changes().size());
     }
 
-    private static int historyAction(CommandSourceStack source, EditHistory history, boolean redo) {
+    private static int confirm(CommandSourceStack source) {
+        BuildSamples.config().checkPermission(source);
+        var player = actor(source).orElseThrow(() -> new IllegalArgumentException("Confirmation must be run by a player"));
+        var confirmed = BuildSamples.confirmations().confirm(source.getLevel(), player);
+        recordHistory(source, confirmed.edit(), confirmed.label());
+        return reportChanges(source, "Confirmed " + confirmed.label(), confirmed.edit().changes().size());
+    }
+
+    private static int historyAction(CommandSourceStack source, boolean redo) {
+        BuildSamples.config().checkPermission(source);
         ServerPlayer player = source.getPlayer();
         if (player == null) {
             throw new IllegalArgumentException("Undo/redo must be run by a player");
         }
-        EditHistory.Result result = redo
+        var history = BuildSamples.history(source.getServer());
+        var result = redo
                 ? history.redo(source.getServer(), player.getUUID())
                 : history.undo(source.getServer(), player.getUUID());
         ServerNetworkHandler.syncPlayer(player);
@@ -271,11 +288,10 @@ public final class SampleCommands {
         return reportChanges(source, verb + result.label(), result.changedBlocks());
     }
 
-    private static void recordHistory(CommandSourceStack source, EditHistory history,
-                                      dev.buildsamples.api.BuildEditEvents.Edit edit, String label) {
+    private static void recordHistory(CommandSourceStack source, Edit edit, String label) {
         ServerPlayer player = source.getPlayer();
         if (player != null) {
-            history.record(player.getUUID(), source.getLevel().dimension(), edit, label);
+            BuildSamples.history(source.getServer()).record(player.getUUID(), source.getLevel().dimension(), edit, label);
             ServerNetworkHandler.syncPlayer(player);
         }
     }

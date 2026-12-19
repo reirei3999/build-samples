@@ -44,4 +44,12 @@ final class WorldSamples extends SavedData {
         setDirty();
         return true;
     }
+
+    boolean remove(Identifier id) {
+        if (samples.remove(id) == null) {
+            return false;
+        }
+        setDirty();
+        return true;
+    }
 }

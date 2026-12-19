@@ -30,6 +30,10 @@ All keybindings are customizable under **Controls → Build Samples**:
 
 The HUD shows the layer mode and the selected Y relative to the sample origin. Slicing only changes what you see, not what is placed. Red outlines mark visible preview cells that would change existing non-air blocks; the HUD counts overlaps across the whole sample, including hidden layers.
 
+- **Import:** As a game master, put a `.schem` or `.schematic` file in the server's `config/build_samples/schematics/` folder (your local config in single-player). Open **Browse → Import**, select a file, choose its category and sample name, and click **Import**.
+- **Manage:** Select a captured or imported sample and click **Manage** to rename it or confirm deletion. Changes are saved in the current world and synced to connected clients. Built-in samples cannot be changed.
+- **Favorites:** Select any sample and click **Pin** or **Unpin**. Use **Favorites** at the top of the browser to show only pinned samples. Pins are saved by sample ID in your client config and are not shared with the server.
+
 ### 家のパーツ合成・素材配合
 
 1. `B` キーでブラウザを開き、**家を合成**を選びます。元の家は同梱の `dormer_hearth_cottage` や `hip_roof_bay_workshop` などから選べます。
@@ -51,11 +55,12 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 | Place a sample with optional rotation, mirror and replacement rules | `/buildsamples place build_samples:roof_edge ~ ~ ~ 90 x with @roof=%oak_to_spruce @wall=minecraft:stone_bricks` |
 | Place a themed sample with a roof override | `/buildsamples place build_samples:aincrad_gable_roof ~ ~ ~ with @roof=%deepslate_tile_to_brick theme_forest_village` |
 | Swap materials in an existing inclusive region | `/buildsamples swap ~ ~ ~ ~8 ~4 ~8 stone_brick_to_deepslate_tile` |
+| Confirm a high-overwrite placement or swap | `/buildsamples confirm` |
 | Undo / Redo your last edit | `/buildsamples undo` / `/buildsamples redo` |
 
 - 70 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
-- Capture, placement and swapping require the server's game-master permission. Edits are limited to loaded chunks inside the world border and up to 32,768 cells. Capture skips air and block entities, does not capture entities, and anchors the sample to the minimum corner. Captured wall/window/roof/floor cells get that category's role.
-- To import, put Sponge v2/v3 `.schem` or legacy MCEdit `.schematic` files in the server's `config/build_samples/schematics/` folder (created by `/buildsamples import`). The game-master command `/buildsamples import <file> [<category> [<sample>]]` tab-completes filenames; quote names with spaces. The category defaults to `other`, and the ID defaults to `imported:<sanitized_filename_without_extension>`. Imported samples are saved in the current world, skip air and unsupported legacy block IDs, and infer roles for placement rules and themes. Entities and block-entity data are not imported.
+- World edits and captures are limited to loaded chunks inside the world border. Capture skips air and block entities, does not capture entities, and anchors the sample to the minimum corner. Captured wall/window/roof/floor cells get that category's role.
+- To import, put Sponge v2/v3 `.schem` or legacy MCEdit `.schematic` files in the server's `config/build_samples/schematics/` folder (created by `/buildsamples import`). `/buildsamples import <file> [<category> [<sample>]]` tab-completes filenames; quote names with spaces. The category defaults to `other`, and the ID defaults to `imported:<sanitized_filename_without_extension>`. Imported samples are saved in the current world, skip air and unsupported legacy block IDs, and infer roles for placement rules and themes. Entities and block-entity data are not imported.
 - If a mod update adds a built-in sample with the same ID as a saved custom sample, listing and placement use the saved sample in that world.
 - Placement mirrors first across `x` or `z` (or `none`), then rotates clockwise by `0`, `90`, `180` or `270` degrees around the supplied origin. All of those options can be omitted before `with`.
 - Rules are space-separated and the first applicable rule for each block wins. Use `oak_planks=spruce_planks` for specific blocks, `#minecraft:planks=minecraft:stone_bricks` for a tag, or a named family preset such as `oak_to_spruce`, `stone_brick_to_deepslate_tile`, or `clear_glass_to_blue_stained_glass`. Family presets convert corresponding wood, masonry, or glass shapes and leave unmatched parts alone.
@@ -63,7 +68,27 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 - A placement rule such as `@wall=stone_bricks*60,cracked_stone_bricks*25,mossy_stone_bricks*15~42` applies a weighted mix. Weights are positive integers; `~42` is an optional seed (default: 0). Use `@part/wall_north=stone_bricks*2,mossy_stone_bricks*1` to target one face of a house. The mixer UI gives part mixes priority over role mixes and presets.
 - Themes: `theme_aincrad_stone_town` (アインクラッドの石造りの街), `theme_starting_city` (はじまりの街), `theme_dark_elf_castle` (ダークエルフの城), `theme_forest_village` (森の村), `theme_desert_caravan` (砂漠の宿場), `theme_snow_keep` (雪の砦), and `theme_nether_citadel` (ネザーの城塞). Themes color recognized materials by role while preserving available shapes and leaving unassigned details such as iron bars and water alone.
 - Region swaps include the matching half of a door, tall plant, or bed even if only one half is selected. Both halves must be in loaded chunks within the world border.
-- Edits overwrite existing blocks at their targets. Region swaps retain block-entity data only when the replacement supports the same block-entity type (for example, oak sign to spruce sign). In Minecraft 26.3, chests and trapped chests have different block-entity types, so a chest's contents are not transferred to a trapped chest. Per-player undo/redo keeps up to 50 edits in memory per server session via `/buildsamples undo` / `/buildsamples redo` or the `Z` / `Y` hotkeys (does not restore block-entity contents or indirect neighbor drops).
+- Region swaps retain block-entity data only when the replacement supports the same block-entity type (for example, oak sign to spruce sign). In Minecraft 26.3, chests and trapped chests have different block-entity types, so a chest's contents are not transferred to a trapped chest. Per-player undo/redo keeps up to 50 edits in the world save across server restarts, via `/buildsamples undo` / `/buildsamples redo` or the `Z` / `Y` hotkeys. Undo/redo refuses the entire edit if any target no longer matches the expected block type; state-only differences, such as changed fence connections, do not block it. History does not track block-entity contents or indirect neighbor drops.
+
+### Multiplayer safety
+
+The server creates `config/build-samples.json` at startup if it is missing. Restart after changing it:
+
+```json
+{
+  "permissionLevel": 2,
+  "allowCreative": true,
+  "maxBlockVolume": 32768,
+  "allowedDimensions": [],
+  "overwriteWarningThreshold": 256
+}
+```
+
+- Placement, swapping, capture, import, saving a composition, and undo/redo require the configured OP level (0–4) **or** creative mode when `allowCreative` is true. Set it to false to require OP permission even for creative players.
+- `maxBlockVolume` (1–32768) counts the full selection, schematic dimensions, or the sample's bounding box, including empty space. A swap also cannot change more blocks than the limit after including linked halves.
+- `allowedDimensions` accepts dimension IDs such as `minecraft:overworld`; an empty list allows all dimensions. Undo/redo checks the saved edit's dimension.
+- Placement, swaps, and undo/redo respect the server's spawn protection, even when creative mode grants Build Samples permission.
+- A placement or swap that would change **more than** `overwriteWarningThreshold` existing non-air blocks waits for the same player to run `/buildsamples confirm` within 30 seconds, including placements from the ghost preview. Confirmation requires the original dimension and unchanged, loaded target blocks. Non-player sources cannot confirm these edits.
 
 ## 屋根・建築講座を参考にしたサンプル
 

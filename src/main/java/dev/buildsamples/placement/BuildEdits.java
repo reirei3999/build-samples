@@ -1,5 +1,7 @@
 package dev.buildsamples.placement;
 
+import dev.buildsamples.BuildSamples;
+import dev.buildsamples.ServerBuildConfig;
 import dev.buildsamples.api.BuildEditEvents;
 import dev.buildsamples.api.BuildEditEvents.Change;
 import dev.buildsamples.api.BuildEditEvents.Edit;
@@ -13,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -31,7 +34,14 @@ public final class BuildEdits {
 
     public static Edit place(ServerLevel level, BuildingSample sample, BlockPos origin, SampleTransform transform,
                              List<Replacement> rules, Optional<UUID> actor) {
-        sample.validate().getOrThrow(IllegalArgumentException::new);
+        return planPlacement(level, sample, origin, transform, rules).apply(level, actor);
+    }
+
+    public static Plan planPlacement(ServerLevel level, BuildingSample sample, BlockPos origin, SampleTransform transform,
+                                     List<Replacement> rules) {
+        var config = BuildSamples.config();
+        config.checkDimension(level.dimension().identifier());
+        checkSampleVolume(sample, config.maxBlockVolume());
         Region.checkBounds(level, origin);
         var targets = new ArrayList<Target>();
         for (var cell : sample.cells()) {
@@ -43,11 +53,29 @@ public final class BuildEdits {
             var state = transform.state(Replacement.apply(rules, cell));
             targets.add(new Target(pos, state));
         }
-        return apply(level, Optional.of(sample.id()), actor, targets);
+        return new Plan(level, Optional.of(sample.id()), targets);
+    }
+
+    public static void checkSampleVolume(BuildingSample sample, int limit) {
+        sample.validate().getOrThrow(IllegalArgumentException::new);
+        var min = new BlockPos.MutableBlockPos();
+        var max = new BlockPos.MutableBlockPos();
+        min.set(sample.cells().getFirst().offset());
+        max.set(min);
+        for (var cell : sample.cells()) {
+            var pos = cell.offset();
+            min.set(Math.min(min.getX(), pos.getX()), Math.min(min.getY(), pos.getY()), Math.min(min.getZ(), pos.getZ()));
+            max.set(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()), Math.max(max.getZ(), pos.getZ()));
+        }
+        ServerBuildConfig.checkVolume(min, max, limit, "Sample volume");
     }
 
     public static Edit swap(ServerLevel level, BlockPos from, BlockPos to, List<Replacement> rules,
                             Optional<UUID> actor) {
+        return planRegionSwap(level, from, to, rules).apply(level, actor);
+    }
+
+    public static Plan planRegionSwap(ServerLevel level, BlockPos from, BlockPos to, List<Replacement> rules) {
         var region = Region.checked(level, from, to);
         var targets = planSwap(region, level::getBlockState, pos -> {
             Region.checkBounds(level, pos);
@@ -55,12 +83,21 @@ public final class BuildEdits {
                 throw new IllegalArgumentException("Linked block half must be in a loaded chunk: " + pos.toShortString());
             }
         }, rules);
-        return apply(level, Optional.empty(), actor,
+        int limit = BuildSamples.config().maxBlockVolume();
+        if (targets.size() > limit) {
+            throw new IllegalArgumentException("Swap including linked halves exceeds " + limit + " blocks");
+        }
+        return new Plan(level, Optional.empty(),
                 targets.entrySet().stream().map(entry -> new Target(entry.getKey(), entry.getValue())).toList());
     }
 
     public static Edit applyStates(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
                                    Map<BlockPos, BlockState> states) {
+        return applyStates(level, sampleId, actor, Map.of(), states);
+    }
+
+    public static Edit applyStates(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
+                                   Map<BlockPos, BlockState> expected, Map<BlockPos, BlockState> states) {
         if (states.size() > BuildingSample.MAX_CELLS) {
             throw new IllegalArgumentException("Edit exceeds " + BuildingSample.MAX_CELLS + " blocks");
         }
@@ -73,7 +110,17 @@ public final class BuildEdits {
             }
             targets.add(new Target(pos, entry.getValue()));
         }
+        checkExpectedStates(expected, level::getBlockState);
         return apply(level, sampleId, actor, targets);
+    }
+
+    public static void checkExpectedStates(Map<BlockPos, BlockState> expected, Function<BlockPos, BlockState> stateAt) {
+        for (var entry : expected.entrySet()) {
+            if (stateAt.apply(entry.getKey()).getBlock() != entry.getValue().getBlock()) {
+                throw new IllegalArgumentException(
+                        "Cannot undo or redo: block changed at " + entry.getKey().toShortString());
+            }
+        }
     }
 
     static Map<BlockPos, BlockState> planSwap(Iterable<BlockPos> selection, Function<BlockPos, BlockState> stateAt,
@@ -124,6 +171,12 @@ public final class BuildEdits {
 
     private static Edit apply(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
                               List<Target> targets) {
+        var server = level.getServer();
+        var player = actor.map(server.getPlayerList()::getPlayer).orElse(null);
+        if (player != null) {
+            checkSpawnProtection(targets.stream().map(Target::pos)::iterator,
+                    pos -> server.isUnderSpawnProtection(level, pos, player));
+        }
         var before = new ArrayList<BlockState>(targets.size());
         for (Target target : targets) {
             before.add(level.getBlockState(target.pos()));
@@ -190,4 +243,55 @@ public final class BuildEdits {
     }
 
     private record Target(BlockPos pos, BlockState state) {}
+
+    static void checkSpawnProtection(Iterable<BlockPos> targets, Predicate<BlockPos> isProtected) {
+        for (BlockPos pos : targets) {
+            if (isProtected.test(pos)) {
+                throw new IllegalArgumentException("Edit touches a spawn-protected position: " + pos.toShortString());
+            }
+        }
+    }
+
+    public static final class Plan {
+        private final ServerLevel level;
+        private final Optional<Identifier> sampleId;
+        private final List<Target> targets;
+        private final List<BlockState> before;
+
+        private Plan(ServerLevel level, Optional<Identifier> sampleId, List<Target> targets) {
+            this.level = level;
+            this.sampleId = sampleId;
+            this.targets = List.copyOf(targets);
+            this.before = targets.stream().map(target -> level.getBlockState(target.pos())).toList();
+        }
+
+        public int overwriteCount() {
+            int count = 0;
+            for (int i = 0; i < targets.size(); i++) {
+                if (isOverwrite(before.get(i), targets.get(i).state())) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public Edit apply(ServerLevel level, Optional<UUID> actor) {
+            if (this.level != level) {
+                throw new IllegalArgumentException("Confirm in the original dimension or retry the edit");
+            }
+            BuildSamples.config().checkDimension(level.dimension().identifier());
+            for (int i = 0; i < targets.size(); i++) {
+                var pos = targets.get(i).pos();
+                Region.checkBounds(level, pos);
+                if (!Region.isLoaded(level, pos) || level.getBlockState(pos) != before.get(i)) {
+                    throw new IllegalArgumentException("The edit targets changed or unloaded; retry the edit");
+                }
+            }
+            return BuildEdits.apply(level, sampleId, actor, targets);
+        }
+    }
+
+    static boolean isOverwrite(BlockState before, BlockState after) {
+        return !before.isAir() && before != after;
+    }
 }

@@ -5,9 +5,15 @@ import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import java.util.List;
@@ -17,6 +23,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -27,10 +34,18 @@ public final class ClientNetworkHandler {
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(SyncSamplesPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> {
-                    ClientSampleStore.get().updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
+                    var store = ClientSampleStore.get();
+                    store.updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
                     var state = GhostPreviewState.get();
-                    if (state.selectedSample() != null && state.composition() == null) {
-                        var store = ClientSampleStore.get();
+                    var draft = state.composition();
+                    if (draft != null) {
+                        var base = store.find(draft.base());
+                        if (base.isEmpty() || draft.selections().stream()
+                                .anyMatch(selection -> store.find(selection.donor()).isEmpty())) {
+                            state.cancelPreview();
+                            state.selectSample(base.orElseGet(() -> store.all().stream().findFirst().orElse(null)), false);
+                        }
+                    } else if (state.selectedSample() != null) {
                         store.find(state.selectedSample().id()).ifPresentOrElse(
                                 state::refreshSample,
                                 () -> {
@@ -44,6 +59,12 @@ public final class ClientNetworkHandler {
                 context.client().execute(() ->
                         ClientSampleStore.get().setFeedback(
                                 payload.success(), payload.message(), payload.undoCount(), payload.redoCount())));
+
+        ClientPlayNetworking.registerGlobalReceiver(CustomSampleIdsPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientSampleStore.get().setCustomIds(payload.ids())));
+
+        ClientPlayNetworking.registerGlobalReceiver(SchematicFilesPayload.TYPE, (payload, context) ->
+                context.client().execute(() -> ClientSampleStore.get().setSchematicFiles(payload)));
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
                 client.execute(() -> {
@@ -141,6 +162,41 @@ public final class ClientNetworkHandler {
             mc.player.connection.sendCommand(redo ? "buildsamples redo" : "buildsamples undo");
         } else {
             ClientSampleStore.get().showClientNotice(false, "Server does not have Build Samples installed");
+        }
+    }
+
+    public static void requestSchematicFiles() {
+        var store = ClientSampleStore.get();
+        if (ClientPlayNetworking.canSend(RequestSchematicFilesPayload.TYPE)) {
+            store.setSchematicFiles(null);
+            ClientPlayNetworking.send(new RequestSchematicFilesPayload());
+        } else {
+            store.setSchematicFiles(new SchematicFilesPayload(List.of(), "Server does not support schematic import"));
+        }
+    }
+
+    public static boolean canManageSamples() {
+        return ClientPlayNetworking.canSend(RenameSamplePayload.TYPE)
+                && ClientPlayNetworking.canSend(DeleteSamplePayload.TYPE);
+    }
+
+    public static void importSample(String filename, Identifier id, Category category) {
+        sendSampleUpdate(new ImportSamplePayload(filename, id, category));
+    }
+
+    public static void renameSample(Identifier id, Identifier newId) {
+        sendSampleUpdate(new RenameSamplePayload(id, newId));
+    }
+
+    public static void deleteSample(Identifier id) {
+        sendSampleUpdate(new DeleteSamplePayload(id));
+    }
+
+    private static void sendSampleUpdate(CustomPacketPayload payload) {
+        if (ClientPlayNetworking.canSend(payload.type())) {
+            ClientPlayNetworking.send(payload);
+        } else {
+            ClientSampleStore.get().showClientNotice(false, "Server does not support this sample action");
         }
     }
 }

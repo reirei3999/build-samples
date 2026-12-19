@@ -32,6 +32,10 @@ public final class BuildSamplesPayloads {
                 SyncSamplesPayload.TYPE, SyncSamplesPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
         PayloadTypeRegistry.clientboundPlay().register(
                 ActionFeedbackPayload.TYPE, ActionFeedbackPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().registerLarge(
+                CustomSampleIdsPayload.TYPE, CustomSampleIdsPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
+        PayloadTypeRegistry.clientboundPlay().registerLarge(
+                SchematicFilesPayload.TYPE, SchematicFilesPayload.STREAM_CODEC, MAX_SYNC_PAYLOAD_BYTES);
         PayloadTypeRegistry.serverboundPlay().register(
                 RequestSyncPayload.TYPE, RequestSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
@@ -42,6 +46,14 @@ public final class BuildSamplesPayloads {
                 CaptureSamplePayload.TYPE, CaptureSamplePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 HistoryActionPayload.TYPE, HistoryActionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                RequestSchematicFilesPayload.TYPE, RequestSchematicFilesPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                ImportSamplePayload.TYPE, ImportSamplePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                RenameSamplePayload.TYPE, RenameSamplePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                DeleteSamplePayload.TYPE, DeleteSamplePayload.STREAM_CODEC);
     }
 
     private static final StreamCodec<RegistryFriendlyByteBuf, Rotation> ROTATION_CODEC =
@@ -195,6 +207,94 @@ public final class BuildSamplesPayloads {
                 StreamCodec.composite(
                         ByteBufCodecs.BOOL, HistoryActionPayload::redo,
                         HistoryActionPayload::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record CustomSampleIdsPayload(List<Identifier> ids) implements CustomPacketPayload {
+        public static final Type<CustomSampleIdsPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "custom_sample_ids"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, CustomSampleIdsPayload> STREAM_CODEC =
+                StreamCodec.composite(Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()),
+                        CustomSampleIdsPayload::ids, CustomSampleIdsPayload::new);
+
+        public CustomSampleIdsPayload {
+            ids = List.copyOf(ids);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record RequestSchematicFilesPayload() implements CustomPacketPayload {
+        public static final Type<RequestSchematicFilesPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "request_schematic_files"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestSchematicFilesPayload> STREAM_CODEC =
+                StreamCodec.unit(new RequestSchematicFilesPayload());
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record SchematicFilesPayload(List<String> files, String error) implements CustomPacketPayload {
+        public static final Type<SchematicFilesPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "schematic_files"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SchematicFilesPayload> STREAM_CODEC =
+                StreamCodec.composite(ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()),
+                        SchematicFilesPayload::files, ByteBufCodecs.STRING_UTF8, SchematicFilesPayload::error,
+                        SchematicFilesPayload::new);
+
+        public SchematicFilesPayload {
+            files = List.copyOf(files);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ImportSamplePayload(String filename, Identifier sampleId, Category category)
+            implements CustomPacketPayload {
+        public static final Type<ImportSamplePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "import_sample"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ImportSamplePayload> STREAM_CODEC =
+                StreamCodec.composite(ByteBufCodecs.stringUtf8(1024), ImportSamplePayload::filename,
+                        Identifier.STREAM_CODEC, ImportSamplePayload::sampleId,
+                        CATEGORY_CODEC, ImportSamplePayload::category,
+                        ImportSamplePayload::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record RenameSamplePayload(Identifier sampleId, Identifier newId) implements CustomPacketPayload {
+        public static final Type<RenameSamplePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "rename_sample"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RenameSamplePayload> STREAM_CODEC =
+                StreamCodec.composite(Identifier.STREAM_CODEC, RenameSamplePayload::sampleId,
+                        Identifier.STREAM_CODEC, RenameSamplePayload::newId, RenameSamplePayload::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record DeleteSamplePayload(Identifier sampleId) implements CustomPacketPayload {
+        public static final Type<DeleteSamplePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "delete_sample"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, DeleteSamplePayload> STREAM_CODEC =
+                Identifier.STREAM_CODEC.map(DeleteSamplePayload::new, DeleteSamplePayload::sampleId).cast();
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

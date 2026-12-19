@@ -1,5 +1,6 @@
 package dev.buildsamples.placement;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -49,6 +50,8 @@ class HouseComposerTest {
         var samples = Map.of(base.id(), base, roof.id(), roof, wall.id(), wall);
         var swaps = List.of(new Selection("wall_east", wall.id()), new Selection("roof", roof.id()));
         var combined = HouseComposer.compose(new Draft(base.id(), swaps), samples::get);
+        assertDoesNotThrow(() -> BuildEdits.checkSampleVolume(combined, 27));
+        assertThrows(IllegalArgumentException.class, () -> BuildEdits.checkSampleVolume(combined, 26));
         assertEquals(combined, HouseComposer.compose(new Draft(base.id(), swaps.reversed()), samples::get));
         assertEquals(9, combined.cells().stream().filter(cell -> cell.part().equals("roof")).count());
         assertTrue(combined.cells().stream().filter(cell -> cell.part().equals("roof"))
