@@ -252,6 +252,8 @@ public final class SampleBrowserScreen extends Screen {
         int resetMatY = actionY - 2 - btnH;
         int rulesY = resetMatY - 3 - btnH;
         int maxMidY = rulesY - 4;
+        List<String> roles = inspectedSample == null ? List.of() : ClientSampleStore.rolesOf(inspectedSample);
+        int maxGlobalY = roles.isEmpty() ? maxMidY : maxMidY - rowStep;
 
         // Middle controls start cleanly below the 2-line sample header
         int curY = insY + (compact ? 25 : 34);
@@ -298,7 +300,7 @@ public final class SampleBrowserScreen extends Screen {
         var materials = state.materials();
 
         // ThemePreset picker (7 SAO/medieval themes from MaterialPresets.themeNames())
-        if (curY + btnH <= maxMidY) {
+        if (curY + btnH <= maxGlobalY) {
             String themeVal = materials.themePreset() == null ? "Default" : themeLabel(materials.themePreset());
             addRenderableWidget(Button.builder(
                     Component.literal(Component.translatable("screen.build_samples.theme").getString()
@@ -315,7 +317,7 @@ public final class SampleBrowserScreen extends Screen {
         String woodVal = materials.woodTarget() == null ? "Def" : prettyName(materials.woodTarget());
         String stoneVal = materials.stoneTarget() == null ? "Def" : prettyName(materials.stoneTarget());
         if (compact) {
-            if (curY + btnH <= maxMidY) {
+            if (curY + btnH <= maxGlobalY) {
                 addRenderableWidget(Button.builder(
                         Component.literal(Component.translatable("screen.build_samples.wood").getString() + ":" + woodVal),
                         btn -> {
@@ -334,7 +336,7 @@ public final class SampleBrowserScreen extends Screen {
                 curY += rowStep;
             }
         } else {
-            if (curY + btnH <= maxMidY) {
+            if (curY + btnH <= maxGlobalY) {
                 addRenderableWidget(Button.builder(
                         Component.literal(Component.translatable("screen.build_samples.wood").getString()
                                 + ": " + (materials.woodTarget() == null ? "Default" : prettyName(materials.woodTarget()))),
@@ -345,7 +347,7 @@ public final class SampleBrowserScreen extends Screen {
                         }).bounds(insX + pad, curY, btnW, btnH).build());
                 curY += rowStep;
             }
-            if (curY + btnH <= maxMidY) {
+            if (curY + btnH <= maxGlobalY) {
                 addRenderableWidget(Button.builder(
                         Component.literal(Component.translatable("screen.build_samples.stone").getString()
                                 + ": " + (materials.stoneTarget() == null ? "Default" : prettyName(materials.stoneTarget()))),
@@ -359,46 +361,41 @@ public final class SampleBrowserScreen extends Screen {
         }
 
         // Role-specific independent material pickers (@roof, @wall, @floor, @window, etc.)
-        BuildingSample selected = state.selectedSample();
-        if (selected != null) {
-            List<String> roles = ClientSampleStore.rolesOf(selected);
-            int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
-            if (!roles.isEmpty() && slotsAvailable > 0) {
-                boolean needsPaging = roles.size() > slotsAvailable && slotsAvailable >= 2;
-                int perPage = needsPaging ? slotsAvailable - 1 : Math.min(roles.size(), slotsAvailable);
-                int totalPages = Math.max(1, (roles.size() + perPage - 1) / perPage);
-                rolePage = Math.floorMod(rolePage, totalPages);
-                int startIdx = rolePage * perPage;
-                int endIdx = Math.min(roles.size(), startIdx + perPage);
-                for (int i = startIdx; i < endIdx; i++) {
-                    String role = roles.get(i);
-                    String current = materials.roleTarget(role);
-                    String roleVal = current == null ? "Default" : prettyName(current);
-                    List<String> options = switch (role) {
-                        case "leaf" -> LEAF_OPTIONS;
-                        case "flower" -> FLOWER_OPTIONS;
-                        case "wood" -> MaterialPresets.woodFamilies();
-                        default -> ROLE_FAMILY_OPTIONS;
-                    };
-                    addRenderableWidget(Button.builder(
-                            Component.literal("@" + role + ": " + roleVal),
-                            btn -> {
-                                materials.setRoleTarget(role, cycleOption(options, current));
-                                state.invalidateCache();
-                                rebuildWidgets();
-                            }).bounds(insX + pad, curY, btnW, btnH).build());
-                    curY += rowStep;
-                }
-                if (needsPaging) {
-                    int pageDisplay = rolePage + 1;
-                    addRenderableWidget(Button.builder(
-                            Component.literal("Roles (" + pageDisplay + "/" + totalPages + ") >"),
-                            btn -> {
-                                rolePage = (rolePage + 1) % totalPages;
-                                rebuildWidgets();
-                            }).bounds(insX + pad, curY, btnW, btnH).build());
-                    curY += rowStep;
-                }
+        int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
+        if (!roles.isEmpty() && slotsAvailable > 0) {
+            var page = RolePickerPage.fit(roles.size(), slotsAvailable, rolePage);
+            rolePage = page.index();
+            int pageButtonW = 43;
+            int pickerW = page.sharedRow() ? btnW - pageButtonW - 3 : btnW;
+            for (int i = page.from(); i < page.to(); i++) {
+                String role = roles.get(i);
+                String current = materials.roleTarget(role);
+                String roleVal = current == null ? "Default" : prettyName(current);
+                List<String> options = switch (role) {
+                    case "leaf" -> LEAF_OPTIONS;
+                    case "flower" -> FLOWER_OPTIONS;
+                    case "wood" -> MaterialPresets.woodFamilies();
+                    default -> ROLE_FAMILY_OPTIONS;
+                };
+                addRenderableWidget(Button.builder(
+                        Component.literal(truncate("@" + role + ": " + roleVal, pickerW - 8)),
+                        btn -> {
+                            materials.setRoleTarget(role, cycleOption(options, current));
+                            state.invalidateCache();
+                            rebuildWidgets();
+                        }).bounds(insX + pad, curY, pickerW, btnH).build());
+                curY += rowStep;
+            }
+            if (page.total() > 1) {
+                String progress = (rolePage + 1) + "/" + page.total();
+                addRenderableWidget(Button.builder(
+                        Component.literal(page.sharedRow() ? progress + " >" : "Roles (" + progress + ") >"),
+                        btn -> {
+                            rolePage = (rolePage + 1) % page.total();
+                            rebuildWidgets();
+                        }).bounds(page.sharedRow() ? insX + pad + pickerW + 3 : insX + pad,
+                                page.sharedRow() ? curY - rowStep : curY,
+                                page.sharedRow() ? pageButtonW : btnW, btnH).build());
             }
         }
 
@@ -429,7 +426,7 @@ public final class SampleBrowserScreen extends Screen {
             addRenderableWidget(Button.builder(
                     Component.translatable("screen.build_samples.start_preview"),
                     btn -> startPreviewAndClose())
-                    .bounds(insX + pad, actionY, halfW, actionH).build()).active = selected != null;
+                    .bounds(insX + pad, actionY, halfW, actionH).build()).active = inspectedSample != null;
             addRenderableWidget(Button.builder(
                     Component.translatable("screen.build_samples.stop_preview"),
                     btn -> {
@@ -440,7 +437,19 @@ public final class SampleBrowserScreen extends Screen {
             addRenderableWidget(Button.builder(
                     Component.translatable("screen.build_samples.start_preview"),
                     btn -> startPreviewAndClose())
-                    .bounds(insX + pad, actionY, btnW, actionH).build()).active = selected != null;
+                    .bounds(insX + pad, actionY, btnW, actionH).build()).active = inspectedSample != null;
+        }
+    }
+
+    record RolePickerPage(int index, int total, int from, int to, boolean sharedRow) {
+        static RolePickerPage fit(int roleCount, int slots, int index) {
+            boolean overflow = roleCount > slots;
+            int perPage = overflow ? Math.max(1, slots - 1) : roleCount;
+            int total = (roleCount + perPage - 1) / perPage;
+            int page = Math.floorMod(index, total);
+            int from = page * perPage;
+            return new RolePickerPage(page, total, from, Math.min(roleCount, from + perPage),
+                    overflow && slots == 1);
         }
     }
 

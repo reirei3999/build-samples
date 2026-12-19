@@ -3,6 +3,7 @@ package dev.buildsamples.client.ui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.buildsamples.client.ui.SampleBrowserScreen.BrowsePanelLayout;
+import dev.buildsamples.client.ui.SampleBrowserScreen.RolePickerPage;
 import org.junit.jupiter.api.Test;
 
 class SampleBrowserLayoutTest {
@@ -15,5 +16,16 @@ class SampleBrowserLayoutTest {
         assertEquals(inspectorStart, layout.inspectorY());
         assertEquals(gridStart + layout.gridHeight() + 4, layout.selectionToolbarY());
         assertEquals(232, layout.selectionToolbarY() + buttonHeight);
+    }
+
+    @Test
+    void singleRoleRowSharesSpaceWithPageButtonAndReachesEveryRole() {
+        for (int page = 0; page < 4; page++) {
+            assertEquals(new RolePickerPage(page, 4, page, page + 1, true),
+                    RolePickerPage.fit(4, 1, page));
+        }
+        assertEquals(RolePickerPage.fit(4, 1, 0), RolePickerPage.fit(4, 1, 4));
+        assertEquals(new RolePickerPage(1, 2, 2, 4, false), RolePickerPage.fit(4, 3, 1));
+        assertEquals(new RolePickerPage(0, 1, 0, 4, false), RolePickerPage.fit(4, 4, 0));
     }
 }
