@@ -2,6 +2,7 @@ package dev.buildsamples;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -59,6 +60,36 @@ class MedievalSamplesTest {
         assertSame(Blocks.DEEPSLATE_TILE_STAIRS, eastSlope.state().getBlock());
         assertEquals(Direction.EAST, eastSlope.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
         assertEquals(Direction.WEST, westSlope.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+    }
+
+    @Test
+    void guideSamplesRegisterWithThemedCellsThatPreserveTheirStateProperties() {
+        var samples = catalog.builtIns().stream().collect(Collectors.toMap(BuildingSample::id, sample -> sample));
+        var expected = Map.of(
+                Category.ROOF, List.of("bargeboard_gable_roof", "long_ridge_hip_roof", "barn_gambrel_roof",
+                        "terraced_mansard_roof", "steep_a_frame_roof", "octagonal_conical_cap",
+                        "shallow_shed_roof", "gabled_dormer_roof"),
+                Category.WALL, List.of("recessed_timber_facade"),
+                Category.WINDOW, List.of("projecting_bay_window"),
+                Category.PROP, List.of("corbelled_twin_flue_chimney"),
+                Category.OTHER, List.of("dormer_hearth_cottage", "hip_roof_bay_workshop"));
+        expected.forEach((category, names) -> names.forEach(name -> {
+            var sample = samples.get(Identifier.parse("build_samples:" + name));
+            assertNotNull(sample, name);
+            assertEquals(category, sample.category(), name);
+            for (String themeName : MaterialPresets.themeNames()) {
+                var theme = MaterialPresets.find(themeName).orElseThrow();
+                for (var cell : sample.cells()) {
+                    String detail = name + " " + cell.offset() + " " + themeName;
+                    assertFalse(cell.role().isEmpty(), detail);
+                    var themed = theme.replace(cell.state(), cell.role())
+                            .orElseThrow(() -> new AssertionError(detail + " has no themed replacement"));
+                    assertFalse(themed.isAir(), detail);
+                    assertEquals(cell.state().getValues().collect(Collectors.toSet()),
+                            themed.getValues().collect(Collectors.toSet()), detail);
+                }
+            }
+        }));
     }
 
     @Test

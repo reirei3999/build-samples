@@ -19,7 +19,7 @@ Build with **JDK 25** and `./gradlew build` (Windows: `gradlew.bat build`). Put 
 | Place a themed sample with a roof override | `/buildsamples place build_samples:aincrad_gable_roof ~ ~ ~ with @roof=%deepslate_tile_to_brick theme_forest_village` |
 | Swap materials in an existing inclusive region | `/buildsamples swap ~ ~ ~ ~8 ~4 ~8 stone_brick_to_deepslate_tile` |
 
-- 57 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
+- 70 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
 - Capture, placement and swapping require the server's game-master permission. Edits are limited to loaded chunks inside the world border and up to 32,768 cells. Capture skips air and block entities, does not capture entities, and anchors the sample to the minimum corner. Captured wall/window/roof/floor cells get that category's role.
 - If a mod update adds a built-in sample with the same ID as a saved custom sample, listing and placement use the saved sample in that world.
 - Placement mirrors first across `x` or `z` (or `none`), then rotates clockwise by `0`, `90`, `180` or `270` degrees around the supplied origin. All of those options can be omitted before `with`.
@@ -28,6 +28,30 @@ Build with **JDK 25** and `./gradlew build` (Windows: `gradlew.bat build`). Put 
 - Themes: `theme_aincrad_stone_town` (アインクラッドの石造りの街), `theme_starting_city` (はじまりの街), `theme_dark_elf_castle` (ダークエルフの城), `theme_forest_village` (森の村), `theme_desert_caravan` (砂漠の宿場), `theme_snow_keep` (雪の砦), and `theme_nether_citadel` (ネザーの城塞). Themes color recognized materials by role while preserving available shapes and leaving unassigned details such as iron bars and water alone.
 - Region swaps include the matching half of a door, tall plant, or bed even if only one half is selected. Both halves must be in loaded chunks within the world border.
 - Edits overwrite existing blocks at their targets. Region swaps retain block-entity data only when the replacement supports the same block-entity type (for example, oak sign to spruce sign). In Minecraft 26.3, chests and trapped chests have different block-entity types, so a chest's contents are not transferred to a trapped chest. There is no undo command.
+
+## 屋根・建築講座を参考にしたサンプル
+
+ID の先頭には `build_samples:` を付けます。
+
+| カテゴリ | サンプル ID | 見どころ |
+| --- | --- | --- |
+| `roof` | `bargeboard_gable_roof` | 破風板と張り出した軒がある切妻屋根 |
+| `roof` | `long_ridge_hip_roof` | 四方から棟へ傾斜し、隅に角階段を使った寄棟屋根 |
+| `roof` | `barn_gambrel_roof` | 上部が緩く下部が急な腰折れ屋根 |
+| `roof` | `terraced_mansard_roof` | 四方の急勾配と手すり付きの平らな頂部を持つマンサード屋根 |
+| `roof` | `steep_a_frame_roof` | 1 ブロック内側に進むごとに 2 ブロック上がる急勾配の A フレーム屋根 |
+| `roof` | `octagonal_conical_cap` | 八角形の軒から先端に向けて絞った塔の円錐風屋根 |
+| `roof` | `shallow_shed_roof` | 下付きと上付きのハーフブロックで緩勾配を作る片流れ屋根 |
+| `roof` | `gabled_dormer_roof` | 主屋根の斜面に小さな切妻の屋根窓を設けた屋根 |
+| `wall` | `recessed_timber_facade` | 突き出した柱と横梁、奥まった窓で三層の奥行きを付けた壁面 |
+| `window` | `projecting_bay_window` | 三面にガラスがあり、腰掛けのある張り出し窓 |
+| `prop` | `corbelled_twin_flue_chimney` | 張り出した笠と、上部が開いた二口の煙突 |
+| `other` | `dormer_hearth_cottage` | 屋根窓、破風板、炉と煙突を組み合わせた小屋 |
+| `other` | `hip_roof_bay_workshop` | 寄棟屋根、出窓、片流れの庇を組み合わせた工房 |
+
+試しに `/buildsamples place build_samples:dormer_hearth_cottage ~ ~ ~ with theme_forest_village` で、屋根・壁・建具の配色をまとめて変更できます。例えばテーマの前に `@roof=%deepslate_tile_to_brick` を入れると、屋根材を優先して変更し、破風板（`trim`）にはテーマを適用できます。
+
+参考: [マイクラモールの屋根デザイン講座](https://chanhino.com/minecraft-roof-design/) と Minecraft Wiki の [屋根の種類](https://minecraft.wiki/w/Tutorial:Roof_types)、[屋根の作り方](https://minecraft.wiki/w/Tutorial:Roof_construction_guidelines)、[建築に奥行きを出す方法](https://minecraft.wiki/w/Tutorial:Adding_beauty_to_constructions)。
 
 ## Extension points
 
