@@ -6,6 +6,7 @@ import dev.buildsamples.history.EditHistory;
 import dev.buildsamples.importer.SchematicImporter;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
@@ -19,6 +20,7 @@ import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.BuildEdits;
+import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.SampleCapture;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.swap.ReplacementParser;
@@ -66,6 +68,9 @@ public final class ServerNetworkHandler {
                 context.server().execute(() -> handleRepeat(context.player(), payload)));
         ServerPlayNetworking.registerGlobalReceiver(ScatterPlacePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleScatter(context.player(), payload)));
+
+        ServerPlayNetworking.registerGlobalReceiver(CompositionPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleComposition(context.player(), payload)));
 
         ServerPlayNetworking.registerGlobalReceiver(CaptureSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleCapture(context.player(), payload)));
@@ -146,14 +151,43 @@ public final class ServerNetworkHandler {
     private static void handlePlace(ServerPlayer player, PlaceSamplePayload payload) {
         try {
             BuildSamples.config().checkPermission(player.createCommandSourceStack());
-            BuildingSample sample = findSample(player, payload.sampleId());
-            var rules = ReplacementParser.parse(payload.rules(), sample, player.level().registryAccess());
-            var transform = new SampleTransform(payload.rotation(), payload.mirror());
-            var plan = BuildEdits.planPlacement(player.level(), sample, payload.origin(), transform, rules);
-            applyPlacement(player, plan, "Place " + sample.id(), "Placed " + sample.id().getPath());
+            place(player, findSample(player, payload.sampleId()), payload);
         } catch (IllegalArgumentException e) {
             sendFeedback(player, false, e.getMessage());
         }
+    }
+
+    private static void handleComposition(ServerPlayer player, CompositionPayload payload) {
+        try {
+            var config = BuildSamples.config();
+            config.checkPermission(player.createCommandSourceStack());
+            config.checkDimension(player.level().dimension().identifier());
+            var sample = HouseComposer.compose(payload.draft(), id -> findSample(player, id));
+            if (payload.saveAs().isEmpty()) {
+                place(player, sample, payload.placement());
+                return;
+            }
+            var id = payload.saveAs().orElseThrow();
+            if (id.getPath().isEmpty()) {
+                throw new IllegalArgumentException("Sample ID must have a path");
+            }
+            BuildEdits.checkSampleVolume(sample, config.maxBlockVolume());
+            var rules = ReplacementParser.parse(payload.placement().rules(), sample, player.level().registryAccess());
+            var saved = HouseComposer.bake(sample, id, rules);
+            var server = player.level().getServer();
+            BuildSamples.registry().register(server, saved);
+            broadcastSamples(server);
+            sendFeedback(player, true, "Saved " + saved.id() + " (" + saved.cells().size() + " blocks)");
+        } catch (IllegalArgumentException e) {
+            sendFeedback(player, false, e.getMessage());
+        }
+    }
+
+    private static void place(ServerPlayer player, BuildingSample sample, PlaceSamplePayload payload) {
+        var rules = ReplacementParser.parse(payload.rules(), sample, player.level().registryAccess());
+        var transform = new SampleTransform(payload.rotation(), payload.mirror());
+        var plan = BuildEdits.planPlacement(player.level(), sample, payload.origin(), transform, rules);
+        applyPlacement(player, plan, "Place " + sample.id(), "Placed " + sample.id().getPath());
     }
 
     private static void handleRepeat(ServerPlayer player, RepeatPlacePayload payload) {

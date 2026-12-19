@@ -34,7 +34,7 @@ public final class BatchPlacement {
             var sampleRules = rules.computeIfAbsent(instance.sample(), replacements);
             for (var cell : instance.sample().cells()) {
                 var pos = instance.origin().offset(instance.transform().offset(cell.offset()));
-                var state = instance.transform().state(Replacement.apply(sampleRules, cell.state(), cell.role()));
+                var state = instance.transform().state(Replacement.apply(sampleRules, cell));
                 if (blocks.put(pos, state) != null) {
                     overlaps.add(pos);
                 }

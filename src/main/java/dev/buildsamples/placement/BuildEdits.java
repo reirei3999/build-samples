@@ -42,7 +42,7 @@ public final class BuildEdits {
                                      List<Replacement> rules) {
         var config = BuildSamples.config();
         config.checkDimension(level.dimension().identifier());
-        BatchPlacement.volume(sample, config.maxBlockVolume());
+        checkSampleVolume(sample, config.maxBlockVolume());
         Region.checkBounds(level, origin);
         var targets = new ArrayList<Target>();
         for (var cell : sample.cells()) {
@@ -51,10 +51,14 @@ public final class BuildEdits {
             if (!Region.isLoaded(level, pos)) {
                 throw new IllegalArgumentException("The entire sample must be in loaded chunks");
             }
-            var state = transform.state(Replacement.apply(rules, cell.state(), cell.role()));
+            var state = transform.state(Replacement.apply(rules, cell));
             targets.add(new Target(pos, state));
         }
         return new Plan(level, Optional.of(sample.id()), targets, false);
+    }
+
+    public static void checkSampleVolume(BuildingSample sample, int limit) {
+        BatchPlacement.volume(sample, limit);
     }
 
     public static Plan planRepeat(ServerLevel level, BuildingSample sample, BlockPos origin, SampleTransform transform,

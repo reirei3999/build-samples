@@ -1,5 +1,6 @@
 package dev.buildsamples.swap;
 
+import dev.buildsamples.api.BuildingSample.Cell;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -10,6 +11,10 @@ import net.minecraft.world.level.block.state.BlockState;
 @FunctionalInterface
 public interface Replacement {
     Optional<BlockState> replace(BlockState state, String role);
+
+    default Optional<BlockState> replace(Cell cell) {
+        return replace(cell.state(), cell.role());
+    }
 
     static Replacement block(Block from, Block to) {
         return (state, role) -> state.getBlock() == from
@@ -43,5 +48,15 @@ public interface Replacement {
             }
         }
         return state;
+    }
+
+    static BlockState apply(List<Replacement> rules, Cell cell) {
+        for (Replacement rule : rules) {
+            var replacement = rule.replace(cell);
+            if (replacement.isPresent()) {
+                return replacement.get();
+            }
+        }
+        return cell.state();
     }
 }

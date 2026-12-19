@@ -59,12 +59,17 @@ public record BuildingSample(Identifier id, Category category, List<Cell> cells)
         }
     }
 
-    public record Cell(BlockPos offset, BlockState state, String role) {
+    public record Cell(BlockPos offset, BlockState state, String role, String part) {
         private static final Codec<Cell> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 BlockPos.CODEC.fieldOf("offset").forGetter(Cell::offset),
                 BlockState.CODEC.fieldOf("state").forGetter(Cell::state),
-                Codec.STRING.optionalFieldOf("role", "").forGetter(Cell::role)
+                Codec.STRING.optionalFieldOf("role", "").forGetter(Cell::role),
+                Codec.STRING.optionalFieldOf("part", "").forGetter(Cell::part)
         ).apply(instance, Cell::new));
+
+        public Cell(BlockPos offset, BlockState state, String role) {
+            this(offset, state, role, "");
+        }
 
         public Cell {
             offset = offset.immutable();
