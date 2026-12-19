@@ -153,8 +153,9 @@ public final class ReplacementParser {
     public static List<Replacement> parseForScatter(List<String> tokens, BuildingSample sample,
                                                     HolderLookup.Provider registries) {
         var applicable = tokens.stream().filter(token -> {
-            String role = scatterRole(token);
-            return role == null || sample.cells().stream().anyMatch(cell -> role.equals(cell.role()));
+            String scope = scatterScope(token);
+            return scope == null || sample.cells().stream().anyMatch(cell -> scope.startsWith("part/")
+                    ? scope.substring("part/".length()).equals(cell.part()) : scope.equals(cell.role()));
         }).toList();
         return parse(applicable, sample, registries);
     }
@@ -162,9 +163,9 @@ public final class ReplacementParser {
     public static void validateScatterRoles(List<String> tokens, List<BuildingSample> candidates) {
         var missing = new LinkedHashSet<String>();
         for (String token : tokens) {
-            String role = scatterRole(token);
-            if (role != null) {
-                missing.add(role);
+            String scope = scatterScope(token);
+            if (scope != null) {
+                missing.add(scope);
             }
         }
         if (missing.isEmpty()) {
@@ -172,7 +173,11 @@ public final class ReplacementParser {
         }
         for (var sample : candidates) {
             for (var cell : sample.cells()) {
-                if (missing.remove(cell.role()) && missing.isEmpty()) {
+                missing.remove(cell.role());
+                if (!cell.part().isEmpty()) {
+                    missing.remove("part/" + cell.part());
+                }
+                if (missing.isEmpty()) {
                     return;
                 }
             }
@@ -180,7 +185,7 @@ public final class ReplacementParser {
         throw new IllegalArgumentException("Unknown role for scatter group: @" + missing.getFirst());
     }
 
-    private static String scatterRole(String raw) {
+    private static String scatterScope(String raw) {
         if (raw == null) {
             return null;
         }
@@ -191,12 +196,17 @@ public final class ReplacementParser {
     private static Replacement parseReplacement(HolderLookup.Provider registries, BuildingSample sample,
                                                 String from, String to, long seed) {
         if (from.startsWith("@")) {
-            String role = from.substring(1);
+            boolean part = from.startsWith("@part/");
+            String scope = from.substring(part ? "@part/".length() : 1);
             if (sample == null) {
                 throw new IllegalArgumentException("Sample roles are only available during placement");
             }
-            if (role.isEmpty() || sample.cells().stream().noneMatch(cell -> cell.role().equals(role))) {
-                throw new IllegalArgumentException("Unknown role for " + sample.id() + ": " + from);
+            if (scope.isEmpty() || sample.cells().stream()
+                    .noneMatch(cell -> (part ? cell.part() : cell.role()).equals(scope))) {
+                throw new IllegalArgumentException("Unknown role or part for " + sample.id() + ": " + from);
+            }
+            if (part || to.contains("*") || to.contains(",") || to.contains("~")) {
+                return parseMix(scope, part, to);
             }
             if (to.startsWith("%")) {
                 String presetName = to.substring(1);
@@ -205,9 +215,9 @@ public final class ReplacementParser {
                                 .orElseThrow(() -> new IllegalArgumentException("Unknown weathering preset: " + to))
                         : MaterialPresets.find(presetName)
                                 .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + to));
-                return Replacement.forRole(role, preset);
+                return Replacement.forRole(scope, preset);
             }
-            return Replacement.role(role, block(to));
+            return Replacement.role(scope, block(to));
         }
         if (from.startsWith("#")) {
             var tag = TagKey.create(Registries.BLOCK, identifier(from.substring(1)));
@@ -217,6 +227,27 @@ public final class ReplacementParser {
             return Replacement.tag(tag, block(to));
         }
         return Replacement.block(block(from), block(to));
+    }
+
+    private static Replacement parseMix(String scope, boolean part, String target) {
+        String[] seeded = target.split("~", -1);
+        if (seeded.length > 2) {
+            throw new IllegalArgumentException("Expected a single optional material mix seed");
+        }
+        try {
+            long seed = seeded.length == 2 ? Long.parseLong(seeded[1]) : 0L;
+            var entries = new ArrayList<WeightedReplacement.Entry>();
+            for (String entry : seeded[0].split(",", -1)) {
+                String[] pair = entry.split("\\*", -1);
+                if (pair.length != 2) {
+                    throw new IllegalArgumentException("Expected block*weight in material mix: " + entry);
+                }
+                entries.add(new WeightedReplacement.Entry(block(pair[0]), Integer.parseInt(pair[1])));
+            }
+            return new WeightedReplacement(scope, part, entries, seed);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Material weights and seed must be integers", e);
+        }
     }
 
     private static Identifier identifier(String text) {

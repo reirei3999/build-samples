@@ -6,6 +6,7 @@ import dev.buildsamples.client.ui.SampleBrowserScreen;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ApplyPalettePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
@@ -16,8 +17,10 @@ import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayloa
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
+import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.swap.MaterialPaletteStore;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -39,11 +42,19 @@ public final class ClientNetworkHandler {
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(SyncSamplesPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> {
-                    ClientSampleStore.get().updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
+                    var store = ClientSampleStore.get();
+                    store.updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
                     var state = GhostPreviewState.get();
                     state.refreshScatterCandidates(payload.samples());
-                    if (state.selectedSample() != null) {
-                        var store = ClientSampleStore.get();
+                    var draft = state.composition();
+                    if (draft != null) {
+                        var base = store.find(draft.base());
+                        if (base.isEmpty() || draft.selections().stream()
+                                .anyMatch(selection -> store.find(selection.donor()).isEmpty())) {
+                            state.cancelPreview();
+                            state.selectSample(base.orElseGet(() -> store.all().stream().findFirst().orElse(null)), false);
+                        }
+                    } else if (state.selectedSample() != null) {
                         store.find(state.selectedSample().id()).ifPresentOrElse(
                                 state::refreshSample,
                                 () -> {
@@ -111,8 +122,13 @@ public final class ClientNetworkHandler {
         }
     }
 
-    public static void sendPlace(BuildingSample sample, BlockPos origin, Rotation rotation, Mirror mirror,
+    public static void sendPlace(BuildingSample sample, Draft draft, BlockPos origin, Rotation rotation, Mirror mirror,
                                  List<String> ruleTokens) {
+        if (draft != null) {
+            sendComposition(new CompositionPayload(new PlaceSamplePayload(draft.base(), origin, rotation, mirror, ruleTokens),
+                    draft.selections(), Optional.empty()));
+            return;
+        }
         if (ClientPlayNetworking.canSend(PlaceSamplePayload.TYPE)) {
             ClientPlayNetworking.send(new PlaceSamplePayload(sample.id(), origin, rotation, mirror, ruleTokens));
             return;
@@ -142,6 +158,22 @@ public final class ClientNetworkHandler {
         } else {
             ClientSampleStore.get().showClientNotice(false, "Server does not have Build Samples installed");
         }
+    }
+
+    public static boolean sendSaveComposition(Draft draft, Identifier id, List<String> ruleTokens) {
+        return sendComposition(new CompositionPayload(
+                new PlaceSamplePayload(draft.base(), BlockPos.ZERO, Rotation.NONE, Mirror.NONE, ruleTokens),
+                draft.selections(), Optional.of(id)));
+    }
+
+    private static boolean sendComposition(CompositionPayload payload) {
+        if (!ClientPlayNetworking.canSend(CompositionPayload.TYPE)) {
+            ClientSampleStore.get().showClientNotice(false,
+                    Component.translatable("screen.build_samples.compose.requires_server").getString());
+            return false;
+        }
+        ClientPlayNetworking.send(payload);
+        return true;
     }
 
     public static void sendCapture(Identifier sampleId, Category category, BlockPos from, BlockPos to) {

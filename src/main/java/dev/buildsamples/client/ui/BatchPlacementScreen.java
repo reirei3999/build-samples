@@ -171,6 +171,10 @@ final class BatchPlacementScreen extends Screen {
     private void startPreview() {
         var state = GhostPreviewState.get();
         try {
+            if (state.composition() != null && (mode != PlacementMode.SCATTER || group == ScatterGroup.SELECTED)) {
+                error = Component.translatable(PREFIX + "save_composition");
+                return;
+            }
             if (state.selectedSample() == null) {
                 error = Component.translatable(PREFIX + "empty");
                 return;

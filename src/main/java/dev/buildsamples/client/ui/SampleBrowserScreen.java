@@ -188,11 +188,7 @@ public final class SampleBrowserScreen extends Screen {
         var state = GhostPreviewState.get();
         var selection = SampleBrowserState.resolveSelection(requestedId, ClientSampleStore.get().all(),
                 awaitingSampleSync);
-        pendingSampleId = selection.pendingId();
-        if (state.selectedSample() != selection.sample()) {
-            state.cancelPreview();
-            state.selectSample(selection.sample(), false);
-        }
+        pendingSampleId = state.restoreBrowserSelection(selection.sample()) ? selection.pendingId() : null;
     }
 
     @Override
@@ -322,6 +318,18 @@ public final class SampleBrowserScreen extends Screen {
         });
         addRenderableWidget(searchBox);
         curLeftY += 20;
+
+        int editorW = (leftW - 4) / 2;
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.compose"),
+                btn -> minecraft.gui.setScreen(new HouseComposerScreen(this)))
+                .bounds(margin, curLeftY, editorW, 18).build());
+        var mixerButton = addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.mix"), btn -> {
+            if (state.selectedSample() != null) {
+                minecraft.gui.setScreen(new MaterialMixerScreen(this, state.selectedSample()));
+            }
+        }).bounds(margin + editorW + 4, curLeftY, leftW - editorW - 4, 18).build());
+        mixerButton.active = state.selectedSample() != null;
+        curLeftY += 22;
 
         gridX = margin;
         gridY = curLeftY;

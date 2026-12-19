@@ -1,0 +1,261 @@
+package dev.buildsamples.placement;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.mojang.serialization.JsonOps;
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.api.BuildingSample.Cell;
+import dev.buildsamples.placement.HouseComposer.Draft;
+import dev.buildsamples.placement.HouseComposer.Selection;
+import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.ReplacementParser;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class HouseComposerTest {
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test
+    void fitsRoofAndRotatesOnlySelectedFace() {
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(new BlockPos(0, 2, 0), Blocks.OAK_PLANKS.defaultBlockState(), "roof", "roof"),
+                new Cell(new BlockPos(2, 2, 2), Blocks.OAK_PLANKS.defaultBlockState(), "roof", "roof"),
+                new Cell(new BlockPos(2, 1, 1), Blocks.BRICKS.defaultBlockState(), "wall", "wall_east"),
+                new Cell(new BlockPos(0, 1, 1), Blocks.BRICKS.defaultBlockState(), "wall", "wall_west"),
+                new Cell(BlockPos.ZERO, Blocks.OAK_PLANKS.defaultBlockState(), "floor", "floor_0")));
+        var roof = new BuildingSample(id("roof"), Category.ROOF,
+                List.of(new Cell(new BlockPos(4, 6, 8), Blocks.STONE_BRICKS.defaultBlockState(), "roof")));
+        var wall = new BuildingSample(id("wall"), Category.WALL,
+                List.of(new Cell(BlockPos.ZERO, Blocks.STONE_BRICK_STAIRS.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH), "wall")));
+        var samples = Map.of(base.id(), base, roof.id(), roof, wall.id(), wall);
+        var swaps = List.of(new Selection("wall_east", wall.id()), new Selection("roof", roof.id()));
+        var combined = HouseComposer.compose(new Draft(base.id(), swaps), samples::get);
+        assertDoesNotThrow(() -> BuildEdits.checkSampleVolume(combined, 27));
+        assertThrows(IllegalArgumentException.class, () -> BuildEdits.checkSampleVolume(combined, 26));
+        assertEquals(combined, HouseComposer.compose(new Draft(base.id(), swaps.reversed()), samples::get));
+        assertEquals(9, combined.cells().stream().filter(cell -> cell.part().equals("roof")).count());
+        assertTrue(combined.cells().stream().filter(cell -> cell.part().equals("roof"))
+                .allMatch(cell -> cell.offset().getY() == 2 && cell.state().is(Blocks.STONE_BRICKS)));
+        assertTrue(combined.cells().contains(base.cells().get(3)));
+        assertTrue(combined.cells().contains(base.cells().get(4)));
+        var east = combined.cells().stream().filter(cell -> cell.part().equals("wall_east")).findFirst().orElseThrow();
+        assertEquals(base.cells().get(2).offset(), east.offset());
+        assertSame(Direction.EAST, east.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+        assertThrows(IllegalArgumentException.class,
+                () -> HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", wall.id()))), samples::get));
+    }
+
+    @Test
+    void bundledHouseCanReplaceFloorAndWindowAndSaveMixedStates() {
+        var registry = SampleRegistry.loadBuiltIns();
+        var byId = registry.builtIns().stream().collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        assertTrue(HouseComposer.parts(base).containsAll(List.of("roof", "wall_north", "floor_0", "window_east")));
+        var draft = new Draft(base.id(), List.of(
+                new Selection("floor_0", Identifier.parse("build_samples:tavern_checker_floor")),
+                new Selection("window_east", Identifier.parse("build_samples:projecting_bay_window"))));
+        var combined = HouseComposer.compose(draft, byId::get);
+        assertFalse(combined.cells().stream().filter(cell -> cell.part().equals("floor_0")).toList()
+                .equals(base.cells().stream().filter(cell -> cell.part().equals("floor_0")).toList()));
+        assertTrue(combined.cells().stream().anyMatch(cell -> cell.part().equals("window_east")));
+        var mix = ReplacementParser.parse("@part/floor_0=stone_bricks*60,mossy_stone_bricks*40", combined, null);
+        var saved = HouseComposer.bake(combined, id("saved"), mix);
+        assertEquals(id("saved"), saved.id());
+        assertTrue(saved.cells().stream().filter(cell -> cell.part().equals("floor_0"))
+                .allMatch(cell -> cell.state().is(Blocks.STONE_BRICKS) || cell.state().is(Blocks.MOSSY_STONE_BRICKS)));
+        var serialized = BuildingSample.CODEC.encodeStart(JsonOps.INSTANCE, saved).getOrThrow();
+        assertEquals(saved, BuildingSample.CODEC.parse(JsonOps.INSTANCE, serialized).getOrThrow());
+    }
+
+    @Test
+    void replacingTheCottageEastWindowsKeepsGlassInBothOpenings() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        var donor = Identifier.parse("build_samples:framed_window");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_east", donor))), byId::get);
+        var glass = mixed.cells().stream().filter(cell -> cell.part().equals("window_east")
+                && cell.state().is(Blocks.GLASS)).map(Cell::offset).collect(Collectors.toSet());
+        assertEquals(Set.of(new BlockPos(11, 2, 3), new BlockPos(11, 3, 3),
+                new BlockPos(11, 2, 7), new BlockPos(11, 3, 7)), glass);
+    }
+
+    @Test
+    void replacingTheCottageEastWindowsFlattensTheBayOntoTheWallPlane() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        var donor = Identifier.parse("build_samples:projecting_bay_window");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_east", donor))), byId::get);
+        assertFlatBayGlazing(mixed, "window_east", Set.of(new BlockPos(11, 2, 3), new BlockPos(11, 3, 3),
+                new BlockPos(11, 2, 7), new BlockPos(11, 3, 7)));
+    }
+
+    @Test
+    void replacingTheWorkshopNorthWindowsLeavesTheDoorFrontUntouched() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
+        var donor = Identifier.parse("build_samples:projecting_bay_window");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_north", donor))), byId::get);
+        var doorFront = Set.of(new BlockPos(6, 1, 1), new BlockPos(6, 2, 1));
+        assertEquals(base.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList(),
+                mixed.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList());
+        var openings = base.cells().stream().filter(cell -> cell.part().equals("window_north"))
+                .map(Cell::offset).collect(Collectors.toSet());
+        assertFalse(openings.isEmpty());
+        assertFlatBayGlazing(mixed, "window_north", openings);
+    }
+
+    private static void assertFlatBayGlazing(BuildingSample mixed, String part, Set<BlockPos> openings) {
+        var windows = mixed.cells().stream().filter(cell -> cell.part().equals(part)).toList();
+        assertEquals(openings, windows.stream().map(Cell::offset).collect(Collectors.toSet()));
+        assertTrue(windows.stream().allMatch(cell -> cell.state().is(Blocks.GLASS_PANE)));
+    }
+
+    @Test
+    void deepWindowDonorPrefersGlassToMoreNumerousWindowRoleFrameBlocks() {
+        var opening = new BlockPos(4, 2, 0);
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
+        var frame = List.of(
+                new Cell(new BlockPos(0, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(1, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(2, 0, 1), Blocks.OAK_PLANKS.defaultBlockState(), "window"));
+        for (var glass : List.of(Blocks.GLASS, Blocks.GLASS_PANE, Blocks.STAINED_GLASS.blue(),
+                Blocks.STAINED_GLASS_PANE.blue(), Blocks.TINTED_GLASS)) {
+            var donor = new BuildingSample(id("deep_window"), Category.WINDOW, List.of(
+                    new Cell(new BlockPos(1, 0, 0), glass.defaultBlockState(), "window"),
+                    frame.get(0), frame.get(1), frame.get(2)));
+            var samples = Map.of(base.id(), base, donor.id(), donor);
+            var composed = HouseComposer.compose(
+                    new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+            assertEquals(List.of(new Cell(opening, glass.defaultBlockState(), "window", "window_north")),
+                    composed.cells());
+        }
+    }
+
+    @Test
+    void glasslessWindowDonorUsesTheLayerWithTheMostBlocks() {
+        var opening = new BlockPos(4, 2, 0);
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
+        var donor = new BuildingSample(id("deep_window"), Category.WINDOW, List.of(
+                new Cell(new BlockPos(0, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "window"),
+                new Cell(new BlockPos(2, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 1), Blocks.STONE_BRICKS.defaultBlockState(), "window")));
+        var samples = Map.of(base.id(), base, donor.id(), donor);
+        var composed = HouseComposer.compose(
+                new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+        assertEquals(List.of(new Cell(opening, Blocks.OAK_PLANKS.defaultBlockState(), "window", "window_north")),
+                composed.cells());
+    }
+
+    @Test
+    void barredWindowDonorPrefersBarsToADenserFrameLayer() {
+        var opening = new BlockPos(4, 2, 0);
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_north")));
+        var donor = new BuildingSample(id("barred_window"), Category.WINDOW, List.of(
+                new Cell(new BlockPos(0, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(2, 0, 0), Blocks.OAK_PLANKS.defaultBlockState(), "frame"),
+                new Cell(new BlockPos(1, 0, 1), Blocks.IRON_BARS.defaultBlockState(), "window")));
+        var samples = Map.of(base.id(), base, donor.id(), donor);
+        var composed = HouseComposer.compose(
+                new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+        assertEquals(List.of(new Cell(opening, Blocks.IRON_BARS.defaultBlockState(), "window", "window_north")),
+                composed.cells());
+    }
+
+    @Test
+    void mixedWindowDonorFitsBothGlassAndBarsIntoTheOpening() {
+        var glass = new Cell(new BlockPos(4, 2, 0), Blocks.GLASS.defaultBlockState(), "window", "window_north");
+        var bars = new Cell(new BlockPos(5, 2, 0), Blocks.IRON_BARS.defaultBlockState(), "window", "window_north");
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(glass,
+                new Cell(bars.offset(), glass.state(), glass.role(), glass.part())));
+        var donor = new BuildingSample(id("mixed_window"), Category.WINDOW, List.of(
+                new Cell(BlockPos.ZERO, glass.state(), glass.role()),
+                new Cell(new BlockPos(1, 0, 0), bars.state(), bars.role())));
+        var samples = Map.of(base.id(), base, donor.id(), donor);
+        var composed = HouseComposer.compose(
+                new Draft(base.id(), List.of(new Selection("window_north", donor.id()))), samples::get);
+        assertEquals(List.of(glass, bars), composed.cells());
+    }
+
+    @Test
+    void swappingTheWorkshopEastWallKeepsTheNorthWallIntact() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
+        var donor = Identifier.parse("build_samples:stone_wall");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("wall_east", donor))), byId::get);
+        var north = base.cells().stream().filter(cell -> cell.role().equals("wall")
+                && cell.offset().getZ() == 2 && cell.offset().getX() == 8).toList();
+        assertEquals(2, north.size());
+        assertEquals(north, mixed.cells().stream().filter(cell -> cell.offset().getZ() == 2
+                && cell.offset().getX() == 8 && cell.role().equals("wall")).toList());
+        assertTrue(north.stream().allMatch(cell -> cell.part().equals("wall_north")));
+        assertTrue(mixed.cells().stream().anyMatch(cell -> cell.part().equals("wall_east")
+                && cell.offset().getX() == 9 && cell.state().is(Blocks.STONE_BRICKS)));
+    }
+
+    @Test
+    void replacingTheCottageRoofPreservesTheChimneyAndItsCap() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        var donor = Identifier.parse("build_samples:aincrad_gable_roof");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", donor))), byId::get);
+        var chimney = base.cells().stream().filter(cell -> {
+            var pos = cell.offset();
+            return pos.getY() >= 8 && cell.state().is(Blocks.BRICKS)
+                    || pos.getY() == 12 && pos.getX() >= 7 && pos.getX() <= 11 && pos.getZ() >= 5 && pos.getZ() <= 7
+                    && (cell.state().is(Blocks.POLISHED_ANDESITE) || cell.state().is(Blocks.POLISHED_ANDESITE_STAIRS));
+        }).toList();
+        assertEquals(72, chimney.size());
+        assertEquals(72, chimney.stream().filter(mixed.cells()::contains).count());
+        assertFalse(HouseComposer.parts(base).contains(HouseComposer.CHIMNEY_PART));
+        assertFalse(mixed.cells().stream().filter(cell -> cell.part().equals("roof")).toList()
+                .equals(base.cells().stream().filter(cell -> cell.part().equals("roof")).toList()));
+    }
+
+    @Test
+    void swappingTheWorkshopRoofLeavesTheLowerBayAndWallFraming() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
+        var donor = Identifier.parse("build_samples:aincrad_gable_roof");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", donor))), byId::get);
+        var baseLower = base.cells().stream().filter(cell -> cell.offset().getY() < 5).toList();
+        assertTrue(mixed.cells().containsAll(baseLower));
+        assertTrue(mixed.cells().stream().filter(cell -> cell.part().equals("roof")).count() > 0);
+    }
+
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath("test", path);
+    }
+}

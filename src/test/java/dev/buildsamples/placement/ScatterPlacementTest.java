@@ -86,6 +86,21 @@ class ScatterPlacementTest {
         assertEquals("Unknown role for scatter group: @typo", error.getMessage());
     }
 
+    @Test
+    void appliesPartMixesOnlyToMatchingScatterSamples() {
+        var tree = sample("oak");
+        var house = new BuildingSample(Identifier.parse("test:house"), BuildingSample.Category.OTHER,
+                List.of(new BuildingSample.Cell(BlockPos.ZERO, Blocks.OAK_PLANKS.defaultBlockState(), "wall", "wall_north")));
+        var tokens = List.of("@part/wall_north=stone_bricks*1,mossy_stone_bricks*1");
+        ReplacementParser.validateScatterRoles(tokens, List.of(tree, house));
+        assertTrue(ReplacementParser.parseForScatter(tokens, tree, null).isEmpty());
+        var layout = BatchPlacement.layout(
+                List.of(new PlacementInstance(house, BlockPos.ZERO, SampleTransform.IDENTITY)), 1,
+                candidate -> ReplacementParser.parseForScatter(tokens, candidate, null));
+        var block = layout.blocks().get(BlockPos.ZERO);
+        assertTrue(block.is(Blocks.STONE_BRICKS) || block.is(Blocks.MOSSY_STONE_BRICKS));
+    }
+
     private static BuildingSample sample(String name) {
         return new BuildingSample(Identifier.parse("test:" + name), BuildingSample.Category.PROP,
                 List.of(new BuildingSample.Cell(new BlockPos(0, -2, 0), Blocks.OAK_LOG.defaultBlockState(), "trunk"),

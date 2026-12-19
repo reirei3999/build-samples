@@ -5,6 +5,7 @@ import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.placement.BatchPlacement;
 import dev.buildsamples.placement.GroundSurface;
+import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.PlacementInstance;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.SampleTransform;
@@ -41,6 +42,7 @@ public final class GhostPreviewState {
     private static final GhostPreviewState INSTANCE = new GhostPreviewState();
 
     private BuildingSample selectedSample;
+    private Draft composition;
     private boolean previewActive;
     private Rotation rotation = Rotation.NONE;
     private Mirror mirror = Mirror.NONE;
@@ -93,6 +95,26 @@ public final class GhostPreviewState {
     }
 
     public void selectSample(BuildingSample sample, boolean activatePreview) {
+        selectComposition(sample, null, activatePreview);
+    }
+
+    public boolean restoreBrowserSelection(BuildingSample sample) {
+        if (composition != null && isPreviewActive()) {
+            return false;
+        }
+        if (selectedSample != sample) {
+            cancelPreview();
+            selectSample(sample, false);
+        }
+        return true;
+    }
+
+    public Draft composition() {
+        return composition;
+    }
+
+    public void selectComposition(BuildingSample sample, Draft draft, boolean activatePreview) {
+        this.composition = draft;
         this.selectedSample = sample;
         this.placementMode = PlacementMode.SINGLE;
         this.scatterCandidates = List.of();
@@ -455,7 +477,7 @@ public final class GhostPreviewState {
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (var cell : selectedSample.cells()) {
             BlockPos worldPos = origin.offset(transform.offset(cell.offset()));
-            BlockState state = transform.state(Replacement.apply(rules, cell.state(), cell.role(), worldPos, 0L));
+            BlockState state = transform.state(Replacement.apply(rules, cell, worldPos, 0L));
             blocks.add(new PreviewBlock(worldPos, state));
             minX = Math.min(minX, worldPos.getX());
             minY = Math.min(minY, worldPos.getY());

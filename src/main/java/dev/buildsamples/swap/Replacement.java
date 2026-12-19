@@ -1,5 +1,6 @@
 package dev.buildsamples.swap;
 
+import dev.buildsamples.api.BuildingSample.Cell;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -16,10 +17,17 @@ public interface Replacement {
         return replace(state, role);
     }
 
+    default Optional<BlockState> replace(Cell cell) {
+        return replace(cell.state(), cell.role());
+    }
+
+    default Optional<BlockState> replace(Cell cell, BlockPos worldPos, long seed) {
+        return replace(cell);
+    }
+
     default boolean isPostPass() {
         return false;
     }
-
     static Replacement block(Block from, Block to) {
         return (state, role) -> state.getBlock() == from
                 ? Optional.of(to.withPropertiesOf(state)) : Optional.empty();
@@ -80,6 +88,35 @@ public interface Replacement {
                 continue;
             }
             var replacement = rule.replace(current, role, worldPos, seed);
+            if (replacement.isPresent()) {
+                current = replacement.get();
+                break;
+            }
+        }
+        return current;
+    }
+
+    static BlockState apply(List<Replacement> rules, Cell cell) {
+        return apply(rules, cell, BlockPos.ZERO, 0L);
+    }
+
+    static BlockState apply(List<Replacement> rules, Cell cell, BlockPos worldPos, long seed) {
+        BlockState current = cell.state();
+        for (Replacement rule : rules) {
+            if (rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(cell, worldPos, seed);
+            if (replacement.isPresent()) {
+                current = replacement.get();
+                break;
+            }
+        }
+        for (Replacement rule : rules) {
+            if (!rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(current, cell.role(), worldPos, seed);
             if (replacement.isPresent()) {
                 current = replacement.get();
                 break;
