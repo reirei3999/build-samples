@@ -251,10 +251,9 @@ public final class SampleBrowserScreen extends Screen {
         inspectedSample = state.selectedSample();
         previewSnapshot = null;
         previewLayout = null;
-        int totalW = width - margin * 2;
-        int panelGap = compact ? 6 : 10;
-        insW = Math.min(224, Math.max(148, (int) (totalW * (compact ? 0.44 : 0.35))));
-        int leftW = Math.max(110, totalW - insW - panelGap);
+        var columns = BrowseColumnLayout.fit(width, margin, compact);
+        insW = columns.inspectorWidth();
+        int leftW = columns.browseWidth();
 
         int toolbarHeight = 18;
         int tbGap = 3;
@@ -281,7 +280,7 @@ public final class SampleBrowserScreen extends Screen {
 
         // Category selector: 2-row pills on wide screens, cycle bar on compact screens
         int curLeftY = startY + toolbarHeight + 4;
-        if (leftW >= 260) {
+        if (!compact && leftW >= 260) {
             int cols = 7;
             int tabGap = 2;
             int tabW = (leftW - (cols - 1) * tabGap) / cols;
@@ -366,7 +365,7 @@ public final class SampleBrowserScreen extends Screen {
         gridCols = gridW >= 350 ? 3 : (gridW >= 210 ? 2 : 1);
 
         // Right inspector panel (strictly budgeted vertically so zero overlap at 341x256 and above)
-        insX = margin + leftW + panelGap;
+        insX = columns.inspectorX();
         insY = panels.inspectorY();
         insH = Math.max(120, height - insY - margin);
 
@@ -569,6 +568,16 @@ public final class SampleBrowserScreen extends Screen {
         }
     }
 
+    record BrowseColumnLayout(int browseWidth, int inspectorX, int inspectorWidth) {
+        static BrowseColumnLayout fit(int width, int margin, boolean compact) {
+            int available = width - 2 * margin;
+            int gap = compact ? 6 : 10;
+            int inspectorWidth = Math.clamp(available * 7 / 25, 148, 200);
+            int inspectorX = width - margin - inspectorWidth;
+            return new BrowseColumnLayout(inspectorX - gap - margin, inspectorX, inspectorWidth);
+        }
+    }
+
     record BrowsePanelLayout(int gridHeight, int inspectorY, int selectionToolbarY) {
         static BrowsePanelLayout fit(int height, int margin, int startY, int gridY, int toolbarHeight,
                                      boolean compact) {
@@ -585,8 +594,8 @@ public final class SampleBrowserScreen extends Screen {
         private static final int CONTROLS = 18;
 
         static PreviewPanelLayout fit(int x, int y, int width, int height) {
-            if (width >= 330) {
-                int previewWidth = (width - GAP) / 2;
+            if (width >= 365) {
+                int previewWidth = Math.clamp(width / 3, 140, 220);
                 return new PreviewPanelLayout(new ScreenRectangle(x + width - previewWidth, y, previewWidth, height),
                         new ScreenRectangle(x, y, width - previewWidth - GAP, height));
             }

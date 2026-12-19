@@ -3,6 +3,7 @@ package dev.buildsamples.client.ui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.buildsamples.client.ui.SampleBrowserScreen.BrowseColumnLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.BrowsePanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.CapturePanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.PreviewPanelLayout;
@@ -10,6 +11,39 @@ import dev.buildsamples.client.ui.SampleBrowserScreen.RolePickerPage;
 import org.junit.jupiter.api.Test;
 
 class SampleBrowserLayoutTest {
+    @Test
+    void typicalGuiScalesGiveTheSampleListMostOfTheBrowseColumn() {
+        int margin = 12;
+        for (int width : new int[] {640, 960}) {
+            var columns = BrowseColumnLayout.fit(width, margin, false);
+            var layout = PreviewPanelLayout.fit(margin, 110, columns.browseWidth(), 230);
+            assertTrue(layout.cards().width() >= columns.browseWidth() * 3 / 5);
+            assertTrue(layout.panel().width() >= 140);
+            assertTrue(layout.panel().right() < columns.inspectorX());
+            assertTrue(columns.inspectorWidth() >= 148);
+            assertEquals(width - margin, columns.inspectorX() + columns.inspectorWidth());
+        }
+    }
+
+    @Test
+    void compactGuiKeepsTheFullBrowseWidthForCardsAndPreview() {
+        int width = 427;
+        int margin = 8;
+        int gridY = 119;
+        int toolbarHeight = 18;
+        var columns = BrowseColumnLayout.fit(width, margin, true);
+        var panels = BrowsePanelLayout.fit(240, margin, 34, gridY, toolbarHeight, true);
+        var layout = PreviewPanelLayout.fit(margin, gridY, columns.browseWidth(), panels.gridHeight());
+        assertTrue(layout.cards().width() >= 250);
+        assertEquals(columns.browseWidth(), layout.cards().width());
+        assertEquals(layout.cards().width(), layout.panel().width());
+        assertTrue(layout.viewport().height() > 0);
+        assertTrue(layout.panel().bottom() < layout.cards().top());
+        assertTrue(layout.cards().bottom() < panels.selectionToolbarY());
+        assertEquals(240 - margin, panels.selectionToolbarY() + toolbarHeight);
+        assertEquals(width - margin, columns.inspectorX() + columns.inspectorWidth());
+    }
+
     @Test
     void compact427By240LayoutReservesInspectorSpaceForRolePickers() {
         int inspectorStart = 34;
