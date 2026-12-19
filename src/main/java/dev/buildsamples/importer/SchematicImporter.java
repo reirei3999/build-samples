@@ -26,6 +26,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 
 public final class SchematicImporter {
+    private static final long MAX_NBT_BYTES = 32L * 1024 * 1024;
     private SchematicImporter() {}
 
     public static Path defaultDirectory() {
@@ -64,6 +65,10 @@ public final class SchematicImporter {
     }
 
     public static BuildingSample importFile(Path file, Identifier id, Category category) throws IOException {
+        return importFile(file, id, category, Integer.MAX_VALUE);
+    }
+
+    public static BuildingSample importFile(Path file, Identifier id, Category category, int maxBlockVolume) throws IOException {
         String filename = file.getFileName().toString().toLowerCase(Locale.ROOT);
         if (!supported(filename)) {
             throw new IllegalArgumentException("Expected a .schem or .schematic file");
@@ -71,14 +76,14 @@ public final class SchematicImporter {
         CompoundTag root = readNbt(file);
         var occupied = new ArrayList<Occupied>();
         if (filename.endsWith(".schematic")) {
-            readLegacy(root, occupied);
+            readLegacy(root, occupied, maxBlockVolume);
         } else if (root.getCompound("Schematic").isPresent()) {
             var schematic = compound(root, "Schematic");
             requireVersion(schematic, 3);
-            readSponge(schematic, compound(schematic, "Blocks"), "Data", occupied);
+            readSponge(schematic, compound(schematic, "Blocks"), "Data", occupied, maxBlockVolume);
         } else {
             requireVersion(root, 2);
-            readSponge(root, root, "BlockData", occupied);
+            readSponge(root, root, "BlockData", occupied, maxBlockVolume);
         }
         return sample(id, category, occupied);
     }
@@ -93,8 +98,8 @@ public final class SchematicImporter {
             input.mark(2);
             boolean gzip = input.read() == 0x1f && input.read() == 0x8b;
             input.reset();
-            return gzip ? NbtIo.readCompressed(input, NbtAccounter.unlimitedHeap())
-                    : NbtIo.read(new DataInputStream(input));
+            var accounter = NbtAccounter.create(MAX_NBT_BYTES);
+            return gzip ? NbtIo.readCompressed(input, accounter) : NbtIo.read(new DataInputStream(input), accounter);
         } catch (NbtException | ReportedNbtException | NegativeArraySizeException e) {
             throw new IOException("Invalid schematic NBT in " + file.getFileName(), e);
         }
@@ -116,8 +121,8 @@ public final class SchematicImporter {
     }
 
     private static void readSponge(CompoundTag dimensions, CompoundTag blocks, String dataKey,
-                                   List<Occupied> occupied) {
-        var size = Size.read(dimensions);
+                                   List<Occupied> occupied, int maxBlockVolume) {
+        var size = Size.read(dimensions, maxBlockVolume);
         var palette = new HashMap<Integer, BlockState>();
         var entries = compound(blocks, "Palette");
         for (String key : entries.keySet()) {
@@ -179,8 +184,8 @@ public final class SchematicImporter {
                 () -> new IllegalArgumentException("Invalid value for " + property.getName() + ": " + raw)));
     }
 
-    private static void readLegacy(CompoundTag root, List<Occupied> occupied) {
-        var size = Size.read(root);
+    private static void readLegacy(CompoundTag root, List<Occupied> occupied, int maxBlockVolume) {
+        var size = Size.read(root, maxBlockVolume);
         byte[] blocks = bytes(root, "Blocks");
         byte[] data = bytes(root, "Data");
         byte[] high = root.contains("AddBlocks") ? bytes(root, "AddBlocks") : null;
@@ -235,13 +240,13 @@ public final class SchematicImporter {
     private record Occupied(BlockPos pos, BlockState state) {}
 
     private record Size(int width, int height, int length) {
-        private static Size read(CompoundTag tag) {
+        private static Size read(CompoundTag tag, int maxBlockVolume) {
             int width = dimension(tag, "Width");
             int height = dimension(tag, "Height");
             int length = dimension(tag, "Length");
             long volume = (long) width * height * length;
-            if (volume > Integer.MAX_VALUE) {
-                throw new IllegalArgumentException("Schematic dimensions exceed the supported volume");
+            if (volume > maxBlockVolume) {
+                throw new IllegalArgumentException("Schematic volume exceeds " + maxBlockVolume + " blocks");
             }
             return new Size(width, height, length);
         }

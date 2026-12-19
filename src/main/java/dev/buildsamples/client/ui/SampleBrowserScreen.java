@@ -9,10 +9,13 @@ import dev.buildsamples.client.GhostPreviewState;
 import dev.buildsamples.client.GhostPreviewState.PreviewSnapshot;
 import dev.buildsamples.client.SamplePreviewGeometry;
 import dev.buildsamples.swap.MaterialPresets;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -23,14 +26,22 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class SampleBrowserScreen extends Screen {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SampleBrowserScreen.class);
     private static final int CARD_HEIGHT = 40;
     private static final int CARD_GAP = 5;
     private static final String PREVIEW_LABEL = "screen.build_samples.model_preview.";
     private static final List<Category> ALL_CATEGORIES = buildCategoryOptions();
     private static final List<String> ROLE_FAMILY_OPTIONS = buildRoleFamilyOptions();
+    private static SampleBrowserState rememberedState;
 
+    private boolean restoredViewState;
+    private boolean savedForTeardown;
+    private boolean awaitingSampleSync;
+    private Identifier pendingSampleId;
     private boolean captureTab;
     private boolean favoritesOnly;
     private BuildingSample inspectedSample;
@@ -69,19 +80,15 @@ public final class SampleBrowserScreen extends Screen {
     private int insW;
     private int insH;
 
-    public SampleBrowserScreen(boolean captureTab) {
+    public SampleBrowserScreen() {
         super(Component.translatable("screen.build_samples.title"));
-        this.captureTab = captureTab;
     }
 
     @Override
     protected void init() {
         super.init();
-        var state = GhostPreviewState.get();
         var store = ClientSampleStore.get();
-        if (state.selectedSample() == null && !store.all().isEmpty()) {
-            state.selectSample(store.all().getFirst(), false);
-        }
+        restoreViewState();
 
         boolean compact = width < 460 || height < 290;
         margin = compact ? 8 : 12;
@@ -147,6 +154,89 @@ public final class SampleBrowserScreen extends Screen {
         } else {
             initBrowseTab(margin, topBarBottom + 4, compact);
         }
+    }
+
+    private void restoreViewState() {
+        if (restoredViewState) {
+            finishSampleSync();
+            return;
+        }
+        if (rememberedState == null) {
+            try {
+                rememberedState = SampleBrowserState.load(configFile());
+            } catch (IOException e) {
+                LOGGER.warn("Could not load sample browser state", e);
+                rememberedState = SampleBrowserState.DEFAULT;
+            }
+        }
+        selectedCategory = rememberedState.category();
+        favoritesOnly = rememberedState.favoritesOnly();
+        searchQuery = rememberedState.searchQuery();
+        scrollOffset = rememberedState.scrollOffset();
+        captureTab = rememberedState.captureTab();
+        awaitingSampleSync = ClientNetworkHandler.isAwaitingSampleSync();
+        restoreSampleSelection(rememberedState.selectedSampleId());
+        restoredViewState = true;
+    }
+
+    private void finishSampleSync() {
+        if (awaitingSampleSync && ClientSampleStore.get().hasReceivedServerSamples()) {
+            awaitingSampleSync = false;
+            if (pendingSampleId != null || GhostPreviewState.get().selectedSample() == null) {
+                restoreSampleSelection(pendingSampleId);
+            }
+        }
+    }
+
+    private void restoreSampleSelection(Identifier requestedId) {
+        var state = GhostPreviewState.get();
+        var selection = SampleBrowserState.resolveSelection(requestedId, ClientSampleStore.get().all(),
+                awaitingSampleSync);
+        pendingSampleId = selection.pendingId();
+        if (state.selectedSample() != selection.sample()) {
+            state.cancelPreview();
+            state.selectSample(selection.sample(), false);
+        }
+    }
+
+    @Override
+    public void removed() {
+        saveViewState();
+        previewDragging = false;
+        lastPreviewFrameNanos = 0;
+        super.removed();
+    }
+
+    public void saveViewStateOnExit() {
+        saveViewState();
+        savedForTeardown = true;
+    }
+
+    private void saveViewState() {
+        if (!restoredViewState || savedForTeardown) {
+            return;
+        }
+        finishSampleSync();
+        if (!captureTab && !awaitingSampleSync) {
+            var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery, favoritesOnly);
+            scrollOffset = clampScrollOffset(scrollOffset, filtered.size(), gridCols, gridH);
+        }
+        var selected = GhostPreviewState.get().selectedSample();
+        Identifier selectedId = pendingSampleId != null ? pendingSampleId : selected == null ? null : selected.id();
+        var snapshot = new SampleBrowserState(selectedCategory, favoritesOnly, searchQuery, scrollOffset,
+                selectedId, captureTab);
+        if (!snapshot.equals(rememberedState)) {
+            rememberedState = snapshot;
+            try {
+                snapshot.save(configFile());
+            } catch (IOException e) {
+                LOGGER.warn("Could not save sample browser state", e);
+            }
+        }
+    }
+
+    private static Path configFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("build_samples").resolve("client.json");
     }
 
     private void initBrowseTab(int margin, int startY, boolean compact) {
@@ -227,6 +317,7 @@ public final class SampleBrowserScreen extends Screen {
                 Component.translatable("screen.build_samples.search"));
         searchBox.setHint(Component.translatable("screen.build_samples.search_hint"));
         searchBox.setValue(searchQuery);
+        searchQuery = searchBox.getValue();
         searchBox.setResponder(value -> {
             searchQuery = value;
             scrollOffset = 0;
@@ -607,6 +698,7 @@ public final class SampleBrowserScreen extends Screen {
     private void startPreviewAndClose() {
         var state = GhostPreviewState.get();
         if (state.selectedSample() != null) {
+            pendingSampleId = null;
             state.setPreviewActive(true);
             onClose();
         }
@@ -641,6 +733,7 @@ public final class SampleBrowserScreen extends Screen {
 
     @Override
     public void tick() {
+        finishSampleSync();
         if (!captureTab) {
             var selected = GhostPreviewState.get().selectedSample();
             if (inspectedSample != selected) {
@@ -682,10 +775,10 @@ public final class SampleBrowserScreen extends Screen {
         graphics.outline(gridX, gridY, gridW, gridH, 0xFF233248);
 
         int cardW = (gridW - (gridCols + 1) * CARD_GAP) / gridCols;
-        int totalRows = (filtered.size() + gridCols - 1) / gridCols;
-        int contentH = totalRows * (CARD_HEIGHT + CARD_GAP) + CARD_GAP;
-        int maxScroll = Math.max(0, contentH - gridH);
-        scrollOffset = Math.max(0, Math.min(scrollOffset, maxScroll));
+        int visibleOffset = clampScrollOffset(scrollOffset, filtered.size(), gridCols, gridH);
+        if (!awaitingSampleSync) {
+            scrollOffset = visibleOffset;
+        }
 
         graphics.enableScissor(gridX + 1, gridY + 1, gridX + gridW - 1, gridY + gridH - 1);
         if (filtered.isEmpty()) {
@@ -697,7 +790,7 @@ public final class SampleBrowserScreen extends Screen {
                 int row = i / gridCols;
                 int col = i % gridCols;
                 int cx = gridX + CARD_GAP + col * (cardW + CARD_GAP);
-                int cy = gridY + CARD_GAP + row * (CARD_HEIGHT + CARD_GAP) - scrollOffset;
+                int cy = gridY + CARD_GAP + row * (CARD_HEIGHT + CARD_GAP) - visibleOffset;
                 if (cy + CARD_HEIGHT < gridY || cy > gridY + gridH) {
                     continue;
                 }
@@ -828,12 +921,13 @@ public final class SampleBrowserScreen extends Screen {
                 && event.x() >= gridX && event.x() < gridX + gridW
                 && event.y() >= gridY && event.y() < gridY + gridH) {
             var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery, favoritesOnly);
+            int visibleOffset = clampScrollOffset(scrollOffset, filtered.size(), gridCols, gridH);
             int cardW = (gridW - (gridCols + 1) * CARD_GAP) / gridCols;
             for (int i = 0; i < filtered.size(); i++) {
                 int row = i / gridCols;
                 int col = i % gridCols;
                 int cx = gridX + CARD_GAP + col * (cardW + CARD_GAP);
-                int cy = gridY + CARD_GAP + row * (CARD_HEIGHT + CARD_GAP) - scrollOffset;
+                int cy = gridY + CARD_GAP + row * (CARD_HEIGHT + CARD_GAP) - visibleOffset;
                 if (event.x() >= cx && event.x() < cx + cardW && event.y() >= cy && event.y() < cy + CARD_HEIGHT) {
                     BuildingSample clicked = filtered.get(i);
                     long now = System.currentTimeMillis();
@@ -841,6 +935,7 @@ public final class SampleBrowserScreen extends Screen {
                     lastClickedId = clicked.id();
                     lastCardClickMs = now;
                     rolePage = 0;
+                    pendingSampleId = null;
                     GhostPreviewState.get().selectSample(clicked, isDouble);
                     if (isDouble) {
                         onClose();
@@ -872,13 +967,6 @@ public final class SampleBrowserScreen extends Screen {
         return super.mouseReleased(event);
     }
 
-    @Override
-    public void removed() {
-        previewDragging = false;
-        lastPreviewFrameNanos = 0;
-        super.removed();
-    }
-
     private boolean isOverModelPreview(double mouseX, double mouseY) {
         if (captureTab || previewLayout == null) {
             return false;
@@ -896,10 +984,19 @@ public final class SampleBrowserScreen extends Screen {
         }
         if (!captureTab && mouseX >= gridX && mouseX < gridX + gridW
                 && mouseY >= gridY && mouseY < gridY + gridH) {
-            scrollOffset -= (int) (scrollY * 24);
+            var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery, favoritesOnly);
+            int visibleOffset = clampScrollOffset(scrollOffset, filtered.size(), gridCols, gridH);
+            scrollOffset = clampScrollOffset((long) visibleOffset - (int) (scrollY * 24),
+                    filtered.size(), gridCols, gridH);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    static int clampScrollOffset(long offset, int sampleCount, int columns, int viewportHeight) {
+        int rows = (sampleCount + columns - 1) / columns;
+        int contentHeight = rows * (CARD_HEIGHT + CARD_GAP) + CARD_GAP;
+        return Math.clamp(offset, 0, Math.max(0, contentHeight - viewportHeight));
     }
 
     @Override
