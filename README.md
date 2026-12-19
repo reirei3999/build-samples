@@ -8,6 +8,8 @@ Build with **JDK 25** and `./gradlew build` (Windows: `gradlew.bat build`). Put 
 
 ## In-Game UI, Ghost Preview & Hotkeys
 
+**[日本語クイックリファレンス（v0.3.0）](QUICK_REFERENCE.md)** — 操作・コマンド早見表とサーバー側 MOD の要否。
+
 All keybindings are customizable under **Controls → Build Samples**:
 
 | Default Key | Action |
