@@ -43,8 +43,13 @@ class FoundationTest {
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         SampleCommands.register(dispatcher, catalog);
         var root = dispatcher.getRoot().getChild("buildsamples");
-        assertEquals(List.of("capture", "list", "place", "presets", "swap"),
+        assertEquals(List.of("capture", "import", "list", "place", "presets", "swap"),
                 root.getChildren().stream().map(node -> node.getName()).sorted().toList());
+        var importer = root.getChild("import");
+        var file = importer.getChild("file");
+        var category = file.getChild("category");
+        assertTrue(List.of(importer, file, category, category.getChild("sample")).stream()
+                .allMatch(node -> node.getCommand() != null));
     }
 
     @Test
