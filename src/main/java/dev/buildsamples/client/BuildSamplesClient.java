@@ -180,6 +180,9 @@ public final class BuildSamplesClient implements ClientModInitializer {
         }
 
         while (keyRotate.consumeClick()) {
+            if (state.placementMode() == GhostPreviewState.PlacementMode.SCATTER) {
+                continue;
+            }
             if (isShiftDown()) {
                 state.rotateCounterClockwise();
             } else {
@@ -190,6 +193,9 @@ public final class BuildSamplesClient implements ClientModInitializer {
         }
 
         while (keyMirror.consumeClick()) {
+            if (state.placementMode() == GhostPreviewState.PlacementMode.SCATTER) {
+                continue;
+            }
             state.cycleMirror();
             ClientSampleStore.get().showClientNotice(true,
                     "Mirror: " + GhostPreviewState.mirrorLabel(state.mirror()));
@@ -258,6 +264,18 @@ public final class BuildSamplesClient implements ClientModInitializer {
             return;
         }
         lastPlaceAtMs = now;
+        if (state.placementMode() != GhostPreviewState.PlacementMode.SINGLE) {
+            var payload = state.renderedPlacement(mc.level);
+            if (payload != null) {
+                ClientNetworkHandler.sendBatchPlacement(payload);
+            } else {
+                String error = state.batchError();
+                ClientSampleStore.get().showClientNotice(false, error == null
+                        ? Component.translatable("screen.build_samples.batch.not_ready").getString()
+                        : error);
+            }
+            return;
+        }
         BlockPos hitBlock = null;
         var hitFace = (net.minecraft.core.Direction) null;
         if (mc.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {

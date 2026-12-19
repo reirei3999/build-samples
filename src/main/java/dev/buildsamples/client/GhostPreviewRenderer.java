@@ -65,7 +65,13 @@ public final class GhostPreviewRenderer {
             hitFace = blockHit.getDirection();
         }
         BlockPos origin = state.computeOrigin(mc.player.getEyePosition(), mc.player.getLookAngle(), hitBlock, hitFace);
-        var snapshot = state.resolve(origin, mc.level.registryAccess());
+        var batch = state.placementMode() == GhostPreviewState.PlacementMode.SINGLE
+                ? null : state.resolveBatchForRender(origin, mc.level);
+        if (batch == null && state.placementMode() != GhostPreviewState.PlacementMode.SINGLE) {
+            state.setOverlapCount(0);
+            return;
+        }
+        var snapshot = batch == null ? state.resolve(origin, mc.level.registryAccess()) : batch.snapshot();
         var blocks = snapshot.blocks();
         if (blocks.isEmpty()) {
             state.setOverlapCount(0);
@@ -79,13 +85,18 @@ public final class GhostPreviewRenderer {
         int layerY = origin.getY() + state.layerY();
         int overlapCount = 0;
         int rendered = 0;
+        int eligible = 0;
+        int renderStride = batch == null ? 1 : Math.max(1, Math.ceilDiv((int) blocks.stream()
+                .filter(block -> layerMode.includes(block.pos().getY(), layerY)).count(), MAX_RENDERED_BLOCKS));
         for (var previewBlock : blocks) {
             var pos = previewBlock.pos();
-            boolean overlap = previewBlock.overwrites(mc.level.getBlockState(pos));
+            boolean overlap = (batch != null && batch.overlaps().contains(pos))
+                    || previewBlock.overwrites(mc.level.getBlockState(pos));
             if (overlap) {
                 overlapCount++;
             }
-            if (rendered >= MAX_RENDERED_BLOCKS || !layerMode.includes(pos.getY(), layerY)) {
+            if (rendered >= MAX_RENDERED_BLOCKS || !layerMode.includes(pos.getY(), layerY)
+                    || eligible++ % renderStride != 0) {
                 continue;
             }
             rendered++;
@@ -118,6 +129,15 @@ public final class GhostPreviewRenderer {
             poseStack.popPose();
         }
         state.setOverlapCount(overlapCount);
+        if (batch != null && renderStride > 1) {
+            for (BlockPos anchor : batch.anchors()) {
+                if (layerMode == PreviewLayerMode.ALL) {
+                    submitBoxOutline(poseStack, collector, camPos, new AABB(
+                            anchor.getX(), anchor.getY(), anchor.getZ(),
+                            anchor.getX() + 1, anchor.getY() + 1, anchor.getZ() + 1), COLOR_ORIGIN_MARKER);
+                }
+            }
+        }
 
         var bounds = snapshot.bounds();
         if (bounds != null) {
