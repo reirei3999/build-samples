@@ -1,5 +1,6 @@
 package dev.buildsamples.client.ui;
 
+import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.client.ClientNetworkHandler;
 import dev.buildsamples.client.ClientSampleStore;
@@ -27,7 +28,7 @@ final class SampleLibraryScreen extends Screen {
     private SchematicFilesPayload files;
     private int page;
     private int statusY;
-    private boolean confirmDelete;
+    private final SampleDeleteConfirmation deleteConfirmation = new SampleDeleteConfirmation();
     private Button renameButton;
     private Button deleteButton;
 
@@ -97,8 +98,8 @@ final class SampleLibraryScreen extends Screen {
         addNameBox(x, 46, panelWidth);
         int halfWidth = (panelWidth - 4) / 2;
         renameButton = addRenderableWidget(Button.builder(Component.translatable(LABEL + "rename"), btn -> {
-            confirmDelete = false;
-            deleteButton.setMessage(Component.translatable(LABEL + "delete"));
+            deleteConfirmation.cancel();
+            updateDeleteLabel();
             var id = parseName(managedId.getNamespace());
             if (id != null) {
                 ClientSampleStore.get().showClientNotice(true, "");
@@ -106,16 +107,12 @@ final class SampleLibraryScreen extends Screen {
             }
         }).bounds(x, 70, halfWidth, 20).build());
         deleteButton = addRenderableWidget(Button.builder(
-                Component.translatable(LABEL + (confirmDelete ? "confirm_delete" : "delete")), btn -> {
-                    if (confirmDelete) {
-                        confirmDelete = false;
-                        btn.setMessage(Component.translatable(LABEL + "delete"));
+                Component.translatable(LABEL + "delete"), btn -> {
+                    if (deleteConfirmation.click(deletableSample())) {
                         ClientSampleStore.get().showClientNotice(true, "");
                         ClientNetworkHandler.deleteSample(managedId);
-                    } else {
-                        confirmDelete = true;
-                        btn.setMessage(Component.translatable(LABEL + "confirm_delete"));
                     }
+                    updateDeleteLabel();
                 }).bounds(x + halfWidth + 4, 70, panelWidth - halfWidth - 4, 20).build());
         updateManagementButtons();
         return 96;
@@ -153,8 +150,21 @@ final class SampleLibraryScreen extends Screen {
     }
 
     private void updateManagementButtons() {
-        renameButton.active = deleteButton.active = ClientSampleStore.get().isCustom(managedId)
-                && ClientNetworkHandler.canManageSamples();
+        BuildingSample current = deletableSample();
+        renameButton.active = deleteButton.active = current != null;
+        deleteConfirmation.cancelIfChanged(current);
+        updateDeleteLabel();
+    }
+
+    private BuildingSample deletableSample() {
+        var store = ClientSampleStore.get();
+        return store.isCustom(managedId) && ClientNetworkHandler.canManageSamples()
+                ? store.find(managedId).orElse(null) : null;
+    }
+
+    private void updateDeleteLabel() {
+        deleteButton.setMessage(Component.translatable(
+                LABEL + (deleteConfirmation.isPending() ? "confirm_delete" : "delete")));
     }
 
     @Override
