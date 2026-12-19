@@ -103,34 +103,36 @@ class HouseComposerTest {
     }
 
     @Test
-    void replacingTheCottageEastWindowsAnchorsTheProjectingBayFrame() {
+    void replacingTheCottageEastWindowsFlattensTheBayOntoTheWallPlane() {
         var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
                 .collect(Collectors.toMap(BuildingSample::id, s -> s));
         var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
         var donor = Identifier.parse("build_samples:projecting_bay_window");
         var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_east", donor))), byId::get);
-        var windows = mixed.cells().stream()
-                .collect(Collectors.toMap(Cell::offset, Cell::state));
-        for (int z : List.of(3, 7)) {
-            for (int y : List.of(2, 3)) {
-                var opening = windows.get(new BlockPos(11, y, z));
-                assertTrue(opening == null || opening.isAir() || opening.is(Blocks.GLASS_PANE),
-                        "Frame blocks the wall-plane opening");
-                var interior = windows.get(new BlockPos(12, y, z));
-                assertTrue(interior == null || interior.isAir() || interior.is(Blocks.GLASS_PANE),
-                        "Frame blocks the view behind the projecting glazing");
-                for (int side : List.of(z - 1, z + 1)) {
-                    var frame = windows.get(new BlockPos(13, y, side));
-                    assertTrue(frame != null && frame.is(Blocks.STRIPPED_SPRUCE_LOG),
-                            "Missing projecting side frame");
-                    var joint = windows.get(new BlockPos(12, y, side));
-                    assertTrue(joint != null && joint.is(Blocks.GLASS_PANE),
-                            "Missing side return between wall and front frame");
-                }
-                var glass = windows.get(new BlockPos(13, y, z));
-                assertTrue(glass != null && glass.is(Blocks.GLASS_PANE), "Missing projecting glazing");
-            }
-        }
+        assertFlatBayGlazing(mixed, "window_east", Set.of(new BlockPos(11, 2, 3), new BlockPos(11, 3, 3),
+                new BlockPos(11, 2, 7), new BlockPos(11, 3, 7)));
+    }
+
+    @Test
+    void replacingTheWorkshopNorthWindowsLeavesTheDoorFrontUntouched() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
+        var donor = Identifier.parse("build_samples:projecting_bay_window");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_north", donor))), byId::get);
+        var doorFront = Set.of(new BlockPos(6, 1, 1), new BlockPos(6, 2, 1));
+        assertEquals(base.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList(),
+                mixed.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList());
+        var openings = base.cells().stream().filter(cell -> cell.part().equals("window_north"))
+                .map(Cell::offset).collect(Collectors.toSet());
+        assertFalse(openings.isEmpty());
+        assertFlatBayGlazing(mixed, "window_north", openings);
+    }
+
+    private static void assertFlatBayGlazing(BuildingSample mixed, String part, Set<BlockPos> openings) {
+        var windows = mixed.cells().stream().filter(cell -> cell.part().equals(part)).toList();
+        assertEquals(openings, windows.stream().map(Cell::offset).collect(Collectors.toSet()));
+        assertTrue(windows.stream().allMatch(cell -> cell.state().is(Blocks.GLASS_PANE)));
     }
 
     @Test
