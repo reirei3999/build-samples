@@ -1,8 +1,11 @@
 package dev.buildsamples.client.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.client.ui.SampleBrowserScreen.BrowsePanelLayout;
+import dev.buildsamples.client.ui.SampleBrowserScreen.CapturePanelLayout;
+import dev.buildsamples.client.ui.SampleBrowserScreen.RolePickerPage;
 import org.junit.jupiter.api.Test;
 
 class SampleBrowserLayoutTest {
@@ -15,6 +18,46 @@ class SampleBrowserLayoutTest {
         assertEquals(inspectorStart, layout.inspectorY());
         assertEquals(gridStart + layout.gridHeight() + 4, layout.selectionToolbarY());
         assertEquals(232, layout.selectionToolbarY() + buttonHeight);
+    }
+
+    @Test
+    void singleRoleRowSharesSpaceWithPageButtonAndReachesEveryRole() {
+        for (int page = 0; page < 4; page++) {
+            assertEquals(new RolePickerPage(page, 4, page, page + 1, true),
+                    RolePickerPage.fit(4, 1, page));
+        }
+        assertEquals(RolePickerPage.fit(4, 1, 0), RolePickerPage.fit(4, 1, 4));
+        assertEquals(new RolePickerPage(1, 2, 2, 4, false), RolePickerPage.fit(4, 3, 1));
+        assertEquals(new RolePickerPage(0, 1, 0, 4, false), RolePickerPage.fit(4, 4, 0));
+    }
+
+    @Test
+    void wideInspectorPairsBulkControlsWhenRolePickerNeedsTheNextRow() {
+        int firstBulkY = 152;
+        int buttonHeight = 18;
+        int rowStep = 20;
+        for (int height = 290; height <= 292; height++) {
+            int maxMiddleY = height - 82;
+            int bulkHeight = maxMiddleY - rowStep - firstBulkY;
+            int bulkRows = SampleBrowserScreen.bulkMaterialRows(false, bulkHeight, buttonHeight, rowStep);
+            assertEquals(height < 292 ? 1 : 2, bulkRows);
+            assertEquals(1, 1 + (maxMiddleY - firstBulkY - bulkRows * rowStep - buttonHeight) / rowStep);
+        }
+    }
+
+    @Test
+    void captureRegistrationAndErrorsStayVisibleAtShortGuiHeights() {
+        for (int height : new int[] {160, 180}) {
+            int availableHeight = height - 34 - 8;
+            var layout = CapturePanelLayout.fit(availableHeight);
+            assertTrue(layout.compact());
+            assertEquals(layout.idY(), layout.categoryY());
+            assertTrue(layout.axisY() + layout.buttonHeight() < layout.idLabelY());
+            assertTrue(layout.idY() + layout.buttonHeight() < layout.submitY());
+            assertTrue(layout.submitY() + layout.submitHeight() < layout.errorY());
+            assertTrue(layout.errorY() + 9 <= layout.panelHeight());
+            assertTrue(layout.panelHeight() <= availableHeight);
+        }
     }
 
     @Test
