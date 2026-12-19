@@ -18,7 +18,6 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class BuildEdits {
     private static final int BATCH_WRITE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
             | Block.UPDATE_SUPPRESS_DROPS | Block.UPDATE_SKIP_ON_PLACE;
-    private static final int SHAPE_UPDATE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
 
     private BuildEdits() {}
 
@@ -114,9 +113,9 @@ public final class BuildEdits {
         BlockPos pos = change.pos();
         level.updateNeighboursOnBlockSet(pos, change.before());
         var state = level.getBlockState(pos);
-        change.before().updateIndirectNeighbourShapes(level, pos, SHAPE_UPDATE_FLAGS);
-        state.updateNeighbourShapes(level, pos, SHAPE_UPDATE_FLAGS);
-        state.updateIndirectNeighbourShapes(level, pos, SHAPE_UPDATE_FLAGS);
+        change.before().updateIndirectNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+        state.updateNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
+        state.updateIndirectNeighbourShapes(level, pos, Block.UPDATE_CLIENTS);
     }
 
     private record Target(BlockPos pos, BlockState state) {}
