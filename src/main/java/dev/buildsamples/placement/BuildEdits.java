@@ -7,6 +7,7 @@ import dev.buildsamples.api.BuildEditEvents.Change;
 import dev.buildsamples.api.BuildEditEvents.Edit;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.swap.Replacement;
+import dev.buildsamples.swap.ReplacementParser;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,7 +65,7 @@ public final class BuildEdits {
     }
 
     public static Plan planScatter(ServerLevel level, List<BuildingSample> candidates, BlockPos center,
-                                   ScatterPlacement.Settings settings, Function<BuildingSample, List<Replacement>> rules,
+                                   ScatterPlacement.Settings settings, List<String> rules,
                                    List<Integer> previewHeights) {
         BuildSamples.config().checkDimension(level.dimension().identifier());
         Region.checkBounds(level, center);
@@ -73,7 +74,9 @@ public final class BuildEdits {
                 instances.stream().map(instance -> instance.origin().getY()).toList())) {
             throw new IllegalArgumentException("Scatter terrain changed since the preview; retry placement");
         }
-        return planBatch(level, instances, rules);
+        ReplacementParser.validateScatterRoles(rules, candidates);
+        return planBatch(level, instances,
+                sample -> ReplacementParser.parseForScatter(rules, sample, level.registryAccess()));
     }
 
     private static Plan planBatch(ServerLevel level, List<PlacementInstance> instances,

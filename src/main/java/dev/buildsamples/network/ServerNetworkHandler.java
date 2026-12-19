@@ -179,8 +179,7 @@ public final class ServerNetworkHandler {
             }
             var candidates = payload.sampleIds().stream().distinct().map(id -> findSample(player, id)).toList();
             var plan = BuildEdits.planScatter(player.level(), candidates, payload.center(), settings,
-                    sample -> ReplacementParser.parseForScatter(payload.rules(), sample, player.level().registryAccess()),
-                    payload.previewHeights());
+                    payload.rules(), payload.previewHeights());
             applyPlacement(player, plan, "Scatter", "Scattered " + settings.count() + " samples");
         } catch (IllegalArgumentException e) {
             sendFeedback(player, false, e.getMessage());

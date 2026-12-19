@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.swap.ReplacementParser;
 import java.util.List;
 import java.util.OptionalInt;
 import net.minecraft.SharedConstants;
@@ -67,6 +68,22 @@ class ScatterPlacementTest {
                 () -> ScatterPlacement.plan(List.of(sample("oak")), BlockPos.ZERO, crowded, pos -> OptionalInt.empty()));
         assertThrows(IllegalArgumentException.class,
                 () -> new ScatterPlacement.Settings(0, 1, 0, false, false, false, 0));
+    }
+
+    @Test
+    void validatesRolesAcrossAllCandidatesButSkipsNonmatchingIndividualSamples() {
+        var tree = sample("oak");
+        var rock = new BuildingSample(Identifier.parse("test:rock"), BuildingSample.Category.PROP,
+                List.of(new BuildingSample.Cell(BlockPos.ZERO, Blocks.STONE.defaultBlockState(), "")));
+        var candidates = List.of(rock, tree);
+        var trunkRule = List.of("@trunk=stone_bricks");
+        ReplacementParser.validateScatterRoles(List.of(), candidates);
+        ReplacementParser.validateScatterRoles(trunkRule, candidates);
+        assertTrue(ReplacementParser.parseForScatter(trunkRule, rock, null).isEmpty());
+        assertEquals(1, ReplacementParser.parseForScatter(trunkRule, tree, null).size());
+        var error = assertThrows(IllegalArgumentException.class, () -> ReplacementParser.validateScatterRoles(
+                List.of("@trunk=stone_bricks", "@typo=stone_bricks"), candidates));
+        assertEquals("Unknown role for scatter group: @typo", error.getMessage());
     }
 
     private static BuildingSample sample(String name) {

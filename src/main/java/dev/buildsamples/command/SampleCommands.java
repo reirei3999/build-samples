@@ -375,7 +375,7 @@ public final class SampleCommands {
                 getBool(ctx, "groundSnap"), useSeed ? getLong(ctx, "seed") : ThreadLocalRandom.current().nextLong());
         var rules = useRules ? List.of(getString(ctx, "rules").strip().split("\\s+")) : List.<String>of();
         var plan = BuildEdits.planScatter(source.getLevel(), candidates, getBlockPos(ctx, "origin"), settings,
-                sample -> ReplacementParser.parseForScatter(rules, sample, source.registryAccess()), List.of());
+                rules, List.of());
         return applyBatch(source, plan, "Scatter " + settings.count() + " samples");
     }
 
