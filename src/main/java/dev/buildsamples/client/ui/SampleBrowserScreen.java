@@ -465,6 +465,9 @@ public final class SampleBrowserScreen extends Screen {
         var state = GhostPreviewState.get();
         int panelW = Math.min(360, width - margin * 2);
         int panelX = (width - panelW) / 2;
+        var layout = CapturePanelLayout.fit(height - startY - margin);
+        int buttonH = layout.buttonHeight();
+        int cornerY = startY + layout.cornerY();
 
         int thirdW = (panelW - 24) / 3;
         addRenderableWidget(Button.builder(
@@ -475,7 +478,7 @@ public final class SampleBrowserScreen extends Screen {
                         captureError = "";
                         rebuildWidgets();
                     }
-                }).bounds(panelX + 8, startY + 38, thirdW, 18).build());
+                }).bounds(panelX + 8, cornerY, thirdW, buttonH).build());
 
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.capture.set_pos2"),
@@ -485,7 +488,7 @@ public final class SampleBrowserScreen extends Screen {
                         captureError = "";
                         rebuildWidgets();
                     }
-                }).bounds(panelX + 12 + thirdW, startY + 38, thirdW, 18).build());
+                }).bounds(panelX + 12 + thirdW, cornerY, thirdW, buttonH).build());
 
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.capture.clear_pos"),
@@ -493,22 +496,24 @@ public final class SampleBrowserScreen extends Screen {
                     state.clearCaptureSelection();
                     captureError = "";
                     rebuildWidgets();
-                }).bounds(panelX + 16 + thirdW * 2, startY + 38, thirdW, 18).build());
+                }).bounds(panelX + 16 + thirdW * 2, cornerY, thirdW, buttonH).build());
 
         int halfW = (panelW - 20) / 2;
-        addCaptureNudgePair(panelX + 8, startY + 58, halfW,
+        addCaptureNudgePair(panelX + 8, startY + layout.lookY(), halfW, buttonH,
                 Component.translatable("screen.build_samples.capture.look_shrink"),
                 Component.translatable("screen.build_samples.capture.look_expand"), null);
 
         int sixthW = (panelW - 36) / 6;
-        addCaptureNudgePair(panelX + 8, startY + 78, sixthW,
+        int axisY = startY + layout.axisY();
+        addCaptureNudgePair(panelX + 8, axisY, sixthW, buttonH,
                 Component.literal("X -1"), Component.literal("X +1"), Direction.EAST);
-        addCaptureNudgePair(panelX + 16 + sixthW * 2, startY + 78, sixthW,
+        addCaptureNudgePair(panelX + 16 + sixthW * 2, axisY, sixthW, buttonH,
                 Component.literal("Y -1"), Component.literal("Y +1"), Direction.UP);
-        addCaptureNudgePair(panelX + 24 + sixthW * 4, startY + 78, sixthW,
+        addCaptureNudgePair(panelX + 24 + sixthW * 4, axisY, sixthW, buttonH,
                 Component.literal("Z -1"), Component.literal("Z +1"), Direction.SOUTH);
 
-        captureIdBox = new EditBox(font, panelX + 8, startY + 111, panelW - 16, 18,
+        int idW = layout.compact() ? halfW : panelW - 16;
+        captureIdBox = new EditBox(font, panelX + 8, startY + layout.idY(), idW, buttonH,
                 Component.translatable("screen.build_samples.capture.id"));
         captureIdBox.setMaxLength(128);
         captureIdBox.setValue(captureIdText);
@@ -518,6 +523,7 @@ public final class SampleBrowserScreen extends Screen {
         });
         addRenderableWidget(captureIdBox);
 
+        int categoryX = layout.compact() ? panelX + 12 + idW : panelX + 8;
         addRenderableWidget(Button.builder(
                 Component.literal(Component.translatable("screen.build_samples.capture.category").getString()
                         + ": " + categoryLabel(captureCategory).getString()),
@@ -525,20 +531,46 @@ public final class SampleBrowserScreen extends Screen {
                     Category[] values = Category.values();
                     captureCategory = values[(captureCategory.ordinal() + 1) % values.length];
                     rebuildWidgets();
-                }).bounds(panelX + 8, startY + 133, panelW - 16, 18).build());
+                }).bounds(categoryX, startY + layout.categoryY(), panelX + panelW - 8 - categoryX, buttonH).build());
 
         addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.capture.submit"),
                 btn -> submitCapture())
-                .bounds(panelX + 8, startY + 155, panelW - 16, 22).build());
+                .bounds(panelX + 8, startY + layout.submitY(), panelW - 16, layout.submitHeight()).build());
     }
 
-    private void addCaptureNudgePair(int x, int y, int buttonW, Component shrink, Component expand, Direction face) {
+    record CapturePanelLayout(boolean compact, int panelHeight, int buttonHeight, int cornerY, int idLabelY,
+                              int idY, int categoryY, int submitY, int submitHeight, int errorY) {
+        static CapturePanelLayout fit(int availableHeight) {
+            if (availableHeight >= 196) {
+                return new CapturePanelLayout(false, 196, 18, 38, 100, 111, 133, 155, 22, 181);
+            }
+            int buttonHeight = Math.clamp((availableHeight - 58) / 5, 12, 16);
+            int cornerY = 26;
+            int idLabelY = cornerY + 3 * buttonHeight + 6;
+            int idY = idLabelY + 11;
+            int submitY = idY + buttonHeight + 2;
+            int errorY = submitY + buttonHeight + 2;
+            return new CapturePanelLayout(true, errorY + 11, buttonHeight, cornerY, idLabelY,
+                    idY, idY, submitY, buttonHeight, errorY);
+        }
+
+        int lookY() {
+            return cornerY + buttonHeight + 2;
+        }
+
+        int axisY() {
+            return lookY() + buttonHeight + 2;
+        }
+    }
+
+    private void addCaptureNudgePair(int x, int y, int buttonW, int buttonH,
+                                     Component shrink, Component expand, Direction face) {
         boolean active = GhostPreviewState.get().captureSelection() != null;
         addRenderableWidget(Button.builder(shrink, btn -> nudgeCapture(face, false))
-                .bounds(x, y, buttonW, 18).build()).active = active;
+                .bounds(x, y, buttonW, buttonH).build()).active = active;
         addRenderableWidget(Button.builder(expand, btn -> nudgeCapture(face, true))
-                .bounds(x + buttonW + 4, y, buttonW, 18).build()).active = active;
+                .bounds(x + buttonW + 4, y, buttonW, buttonH).build()).active = active;
     }
 
     private void nudgeCapture(Direction face, boolean expand) {
@@ -712,13 +744,14 @@ public final class SampleBrowserScreen extends Screen {
         int panelW = Math.min(360, width - margin * 2);
         int panelX = (width - panelW) / 2;
         int panelY = topBarBottom + 4;
-        int panelH = Math.min(196, height - panelY - margin);
+        var layout = CapturePanelLayout.fit(height - panelY - margin);
+        int panelH = layout.panelHeight();
 
         graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xCC101929);
         graphics.outline(panelX, panelY, panelW, panelH, 0xFF4ADE80);
 
         graphics.text(font, Component.translatable("screen.build_samples.capture.header"),
-                panelX + 8, panelY + 8, 0xFF86EFAC, true);
+                panelX + 8, panelY + (layout.compact() ? 4 : 8), 0xFF86EFAC, true);
 
         BlockPos p1 = state.capturePos1();
         BlockPos p2 = state.capturePos2();
@@ -735,13 +768,15 @@ public final class SampleBrowserScreen extends Screen {
         } else {
             posText = "Pos1: (not set)  |  Pos2: " + p2.toShortString();
         }
-        graphics.text(font, truncate(posText, panelW - 16), panelX + 8, panelY + 22, 0xFFE2E8F0, false);
+        graphics.text(font, truncate(posText, panelW - 16), panelX + 8, panelY + (layout.compact() ? 15 : 22),
+                0xFFE2E8F0, false);
 
         graphics.text(font, Component.translatable("screen.build_samples.capture.id_label"),
-                panelX + 8, panelY + 100, 0xFFCBD5E1, false);
+                panelX + 8, panelY + layout.idLabelY(), 0xFFCBD5E1, false);
 
         if (!captureError.isEmpty()) {
-            graphics.text(font, truncate(captureError, panelW - 16), panelX + 8, panelY + 181, 0xFFF87171, true);
+            graphics.text(font, truncate(captureError, panelW - 16), panelX + 8, panelY + layout.errorY(),
+                    0xFFF87171, true);
         }
     }
 
