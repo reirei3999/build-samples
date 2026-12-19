@@ -160,6 +160,9 @@ public final class SampleCommands {
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> paletteName(String argName) {
         return argument(argName, word()).suggests((ctx, builder) -> {
+            if (!BuildSamples.config().permits(ctx.getSource())) {
+                return builder.buildFuture();
+            }
             try {
                 var names = MaterialPaletteStore.defaultStore().list().stream().map(MaterialPalette::id);
                 return SharedSuggestionProvider.suggest(names, builder);
@@ -207,12 +210,14 @@ public final class SampleCommands {
                 }
             }
             var paletteSuggestions = new ArrayList<String>();
-            try {
-                for (var palette : MaterialPaletteStore.defaultStore().list()) {
-                    paletteSuggestions.add("palette:" + palette.id());
+            if (BuildSamples.config().permits(ctx.getSource())) {
+                try {
+                    for (var palette : MaterialPaletteStore.defaultStore().list()) {
+                        paletteSuggestions.add("palette:" + palette.id());
+                    }
+                } catch (IOException ignored) {
+                    // Ignore palette listing errors during tab completion.
                 }
-            } catch (IOException ignored) {
-                // Ignore palette listing errors during tab completion.
             }
             var baseNames = token.isEmpty()
                     ? Stream.concat(MaterialPresets.themeNames().stream(), MaterialPresets.weatheringNames().stream())
@@ -329,7 +334,12 @@ public final class SampleCommands {
                                 && palette.weathering().isEnabled()
                                 && palette.seedMode() == VariationSeedMode.PER_PLACEMENT)
                                 ? ServerNetworkHandler.nextPlacementSeed(playerId.get()) : null;
-                        ruleTokens.addAll(palette.toRuleTokens(sample, seedOverride));
+                        for (String paletteToken : palette.toRuleTokens(sample, seedOverride)) {
+                            if (hasExplicitSeed && paletteToken.toLowerCase(Locale.ROOT).startsWith("seed=")) {
+                                continue;
+                            }
+                            ruleTokens.add(paletteToken);
+                        }
                     }
                 } catch (IOException e) {
                     throw new IllegalArgumentException("Could not load active palette '" + activeId.get() + "'");
