@@ -6,14 +6,22 @@ import dev.buildsamples.api.BuildEditEvents.Edit;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.swap.Replacement;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 public final class BuildEdits {
     private static final int BATCH_WRITE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
@@ -40,15 +48,61 @@ public final class BuildEdits {
 
     public static Edit swap(ServerLevel level, BlockPos from, BlockPos to, List<Replacement> rules,
                             Optional<UUID> actor) {
-        var targets = new ArrayList<Target>();
-        for (BlockPos pos : Region.checked(level, from, to)) {
-            var state = level.getBlockState(pos);
+        var region = Region.checked(level, from, to);
+        var targets = planSwap(region, level::getBlockState, pos -> {
+            Region.checkBounds(level, pos);
+            if (!Region.isLoaded(level, pos)) {
+                throw new IllegalArgumentException("Linked block half must be in a loaded chunk: " + pos.toShortString());
+            }
+        }, rules);
+        return apply(level, Optional.empty(), actor,
+                targets.entrySet().stream().map(entry -> new Target(entry.getKey(), entry.getValue())).toList());
+    }
+
+    static Map<BlockPos, BlockState> planSwap(Iterable<BlockPos> selection, Function<BlockPos, BlockState> stateAt,
+                                              Consumer<BlockPos> checkLinkedPosition, List<Replacement> rules) {
+        var targets = new LinkedHashMap<BlockPos, BlockState>();
+        for (BlockPos pos : selection) {
+            var state = stateAt.apply(pos);
             var replacement = Replacement.apply(rules, state, "");
             if (replacement != state) {
-                targets.add(new Target(pos.immutable(), replacement));
+                targets.put(pos.immutable(), replacement);
             }
         }
-        return apply(level, Optional.empty(), actor, targets);
+        for (var entry : List.copyOf(targets.entrySet())) {
+            BlockPos pos = entry.getKey();
+            BlockState original = stateAt.apply(pos);
+            BlockState replacement = entry.getValue();
+            BlockPos linked = otherHalf(pos, original);
+            if (linked == null || original.getBlock() == replacement.getBlock()) {
+                continue;
+            }
+            checkLinkedPosition.accept(linked);
+            BlockState linkedState = stateAt.apply(linked);
+            if (linkedState.getBlock() != original.getBlock() || !pos.equals(otherHalf(linked, linkedState))) {
+                continue;
+            }
+            var linkedReplacement = targets.putIfAbsent(linked, replacement.getBlock().withPropertiesOf(linkedState));
+            if (linkedReplacement != null && linkedReplacement.getBlock() != replacement.getBlock()) {
+                throw new IllegalArgumentException("Conflicting replacements for linked block halves at " + pos.toShortString());
+            }
+            if (targets.size() > BuildingSample.MAX_CELLS) {
+                throw new IllegalArgumentException("Swap including linked halves exceeds " + BuildingSample.MAX_CELLS + " blocks");
+            }
+        }
+        return targets;
+    }
+
+    private static BlockPos otherHalf(BlockPos pos, BlockState state) {
+        if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
+            return state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER
+                    ? pos.above() : pos.below();
+        }
+        if (state.getBlock() instanceof AbstractBedBlock) {
+            var facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+            return pos.relative(state.getValue(AbstractBedBlock.PART) == BedPart.FOOT ? facing : facing.getOpposite());
+        }
+        return null;
     }
 
     private static Edit apply(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
