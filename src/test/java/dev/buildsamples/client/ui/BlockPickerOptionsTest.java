@@ -12,7 +12,12 @@ import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.MaterialPresets;
 import java.util.List;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.Holder;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -82,5 +87,65 @@ class BlockPickerOptionsTest {
         assertNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:piston_head"));
         assertNotNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:oak_trapdoor"));
         assertNotNull(BlockPickerOptions.selected(Scope.ROLE, "minecraft:oak_stairs"));
+    }
+
+    @Test
+    void inventoryKeepsFirstSlotOrderAndSkipsDuplicateAndInvalidBlocks() {
+        var slots = List.of(ItemStack.EMPTY, stack(Items.STONE), stack(Items.STICK),
+                stack(Items.OAK_STAIRS), ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY,
+                ItemStack.EMPTY, ItemStack.EMPTY,
+                new ItemStack(Holder.direct(Items.STONE), 24), stack(Items.OAK_DOOR), stack(Items.GLASS));
+        var options = BlockPickerOptions.inventoryEntries(Scope.ROLE, slots, FeatureFlags.DEFAULT_FLAGS);
+        assertEquals(List.of("minecraft:stone", "minecraft:oak_stairs", "minecraft:glass"),
+                options.stream().map(BlockPickerOptions.Entry::value).toList());
+        assertSame(Items.OAK_STAIRS, options.get(1).item());
+        assertEquals("minecraft:oak_stairs", options.get(1).blockId());
+        assertTrue(BlockPickerOptions.inventoryEntries(Scope.ROLE, slots, FeatureFlagSet.of()).isEmpty());
+    }
+
+    @Test
+    void inventoryOnlyOffersSlotCompatibleBlocksAndPreservesFamilyValues() {
+        var slots = List.of(stack(Items.SPRUCE_STAIRS), stack(Items.SPRUCE_PLANKS),
+                stack(Items.STONE_BRICK_SLAB), stack(Items.CHERRY_LEAVES), stack(Items.POPPY),
+                stack(Items.SUNFLOWER));
+        var features = FeatureFlags.DEFAULT_FLAGS;
+        var wood = BlockPickerOptions.inventoryEntries(Scope.WOOD, slots, features);
+        assertEquals(List.of("spruce", "spruce"), wood.stream().map(BlockPickerOptions.Entry::value).toList());
+        assertSame(Items.SPRUCE_STAIRS, wood.getFirst().item());
+        assertEquals("stone_brick", BlockPickerOptions.inventoryEntries(Scope.STONE, slots, features)
+                .getFirst().value());
+        assertEquals("minecraft:cherry_leaves", BlockPickerOptions.inventoryEntries(Scope.LEAF, slots, features)
+                .getFirst().value());
+        assertEquals("minecraft:poppy", BlockPickerOptions.inventoryEntries(Scope.FLOWER, slots, features)
+                .getFirst().value());
+        assertTrue(BlockPickerOptions.inventoryEntries(Scope.THEME, slots, features).isEmpty());
+    }
+
+    @Test
+    void multipartWoodBlockCanSelectItsFamilyButNotAnExactReplacement() {
+        var door = stack(Items.SPRUCE_DOOR);
+        var features = FeatureFlags.DEFAULT_FLAGS;
+        var options = BlockPickerOptions.inventoryEntries(Scope.WOOD, List.of(door), features);
+        assertEquals(List.of("spruce"), options.stream().map(BlockPickerOptions.Entry::value).toList());
+        assertSame(Items.SPRUCE_DOOR, options.getFirst().item());
+        assertEquals(options.getFirst(), BlockPickerOptions.heldEntry(Scope.WOOD, door, ItemStack.EMPTY, features));
+        assertNull(BlockPickerOptions.heldEntry(Scope.ROLE, door, ItemStack.EMPTY, features));
+    }
+
+    @Test
+    void heldBlockPrefersMainHandAndFallsBackToValidOffhand() {
+        var features = FeatureFlags.DEFAULT_FLAGS;
+        var main = stack(Items.STONE);
+        var offhand = stack(Items.GLASS);
+        assertSame(Items.STONE, BlockPickerOptions.heldEntry(Scope.ROLE, main, offhand, features).item());
+        assertSame(Items.GLASS, BlockPickerOptions.heldEntry(Scope.ROLE,
+                stack(Items.STICK), offhand, features).item());
+        assertSame(Items.CHERRY_LEAVES, BlockPickerOptions.heldEntry(Scope.LEAF,
+                main, stack(Items.CHERRY_LEAVES), features).item());
+        assertNull(BlockPickerOptions.heldEntry(Scope.ROLE, stack(Items.OAK_DOOR), ItemStack.EMPTY, features));
+    }
+
+    private static ItemStack stack(Item item) {
+        return new ItemStack(Holder.direct(item));
     }
 }

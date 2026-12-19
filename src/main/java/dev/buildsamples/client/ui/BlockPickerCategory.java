@@ -3,7 +3,7 @@ package dev.buildsamples.client.ui;
 import java.util.Locale;
 
 enum BlockPickerCategory {
-    ALL, STONE, WOOD, ROOF, GLASS, FOLIAGE, DECOR;
+    ALL, STONE, WOOD, ROOF, GLASS, FOLIAGE, DECOR, INVENTORY;
 
     String translationKey() {
         return "screen.build_samples.block_picker.category." + name().toLowerCase(Locale.ROOT);
