@@ -103,4 +103,32 @@ class GhostPreviewAndMaterialTest {
         state.cancelPreview();
         assertFalse(state.isPreviewActive());
     }
+
+    @Test
+    void materialOverrideConfigAppliesThemePresetWithRoleOverridePrecedence() {
+        var gableRoof = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:aincrad_gable_roof")))
+                .findFirst().orElseThrow();
+
+        var config = new MaterialOverrideConfig();
+        config.setThemePreset("theme_forest_village");
+        config.setRoleTarget("roof", "brick");
+
+        var tokens = config.buildRuleTokens(gableRoof);
+        assertTrue(tokens.contains("theme_forest_village"));
+        assertTrue(tokens.indexOf("theme_forest_village") == tokens.size() - 1);
+
+        var rules = ReplacementParser.parse(tokens, gableRoof, null);
+        boolean sawRoof = false;
+        for (var cell : gableRoof.cells()) {
+            var replaced = Replacement.apply(rules, cell.state(), cell.role());
+            if ("roof".equals(cell.role())) {
+                sawRoof = true;
+                assertTrue(replaced.getBlock() == Blocks.BRICK_STAIRS
+                        || replaced.getBlock() == Blocks.BRICK_SLAB
+                        || replaced.getBlock() == Blocks.BRICKS);
+            }
+        }
+        assertTrue(sawRoof);
+    }
 }

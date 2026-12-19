@@ -58,7 +58,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
         keyPlace = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.build_samples.place", InputConstants.Type.KEYBOARD, InputConstants.KEY_V, CONTROLS_CATEGORY));
         keyLock = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.build_samples.lock", InputConstants.Type.KEYBOARD, InputConstants.KEY_L, CONTROLS_CATEGORY));
+                "key.build_samples.lock", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, CONTROLS_CATEGORY));
         keyCancel = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.build_samples.cancel", InputConstants.Type.KEYBOARD, InputConstants.KEY_X, CONTROLS_CATEGORY));
         keyUndo = KeyMappingHelper.registerKeyMapping(new KeyMapping(

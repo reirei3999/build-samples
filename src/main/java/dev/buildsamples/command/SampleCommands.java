@@ -1,5 +1,7 @@
 package dev.buildsamples.command;
 
+import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
+import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
 import static com.mojang.brigadier.arguments.StringArgumentType.getString;
 import static com.mojang.brigadier.arguments.StringArgumentType.greedyString;
 import static com.mojang.brigadier.arguments.StringArgumentType.word;
@@ -30,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -41,6 +44,7 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 
 public final class SampleCommands {
+    private static final int PAGE_SIZE = 24;
     private static final Map<String, Rotation> ROTATIONS = Map.of(
             "0", Rotation.NONE, "90", Rotation.CLOCKWISE_90, "180", Rotation.CLOCKWISE_180,
             "270", Rotation.COUNTERCLOCKWISE_90);
@@ -57,11 +61,22 @@ public final class SampleCommands {
                                 EditHistory history) {
         dispatcher.register(literal("buildsamples")
                 .then(literal("list")
-                        .executes(ctx -> list(ctx.getSource(), registry, null))
-                        .then(category().executes(ctx -> run(ctx, () -> list(ctx.getSource(), registry, category(ctx))))))
+                        .executes(ctx -> list(ctx.getSource(), registry, null, 1))
+                        .then(literal("page").then(argument("page", integer(1)).executes(ctx ->
+                                list(ctx.getSource(), registry, null, getInteger(ctx, "page")))))
+                        .then(category().executes(ctx -> run(ctx, () -> list(ctx.getSource(), registry, category(ctx), 1)))
+                                .then(literal("page").then(argument("page", integer(1)).executes(ctx -> run(ctx, () ->
+                                        list(ctx.getSource(), registry, category(ctx), getInteger(ctx, "page"))))))))
                 .then(literal("presets")
-                        .executes(ctx -> presets(ctx.getSource(), ""))
-                        .then(argument("prefix", word()).executes(ctx -> presets(ctx.getSource(), getString(ctx, "prefix")))))
+                        .executes(ctx -> presets(ctx.getSource(), "", 1))
+                        .then(literal("page").then(argument("page", integer(1)).executes(ctx ->
+                                presets(ctx.getSource(), "", getInteger(ctx, "page")))))
+                        .then(argument("prefix", word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        builder.getRemaining().isEmpty() ? List.of("theme_") : MaterialPresets.names(), builder))
+                                .executes(ctx -> presets(ctx.getSource(), getString(ctx, "prefix"), 1))
+                                .then(literal("page").then(argument("page", integer(1)).executes(ctx ->
+                                        presets(ctx.getSource(), getString(ctx, "prefix"), getInteger(ctx, "page")))))))
                 .then(literal("capture").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(argument("sample", id())
                                 .then(category().then(argument("from", blockPos()).then(argument("to", blockPos())
@@ -69,7 +84,7 @@ public final class SampleCommands {
                 .then(literal("place").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .then(placeArguments(registry, history)))
                 .then(literal("swap").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .then(argument("from", blockPos()).then(argument("to", blockPos()).then(rules()
+                        .then(argument("from", blockPos()).then(argument("to", blockPos()).then(rules(null)
                                 .executes(ctx -> run(ctx, () -> swap(ctx, history)))))))
                 .then(literal("undo").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                         .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), history, false))))
@@ -94,7 +109,7 @@ public final class SampleCommands {
             RequiredArgumentBuilder<CommandSourceStack, T> node, SampleRegistry registry, EditHistory history,
             boolean hasRotation, boolean hasMirror) {
         return node.executes(ctx -> run(ctx, () -> place(ctx, registry, history, hasRotation, hasMirror, false)))
-                .then(literal("with").then(rules().executes(ctx ->
+                .then(literal("with").then(rules(registry).executes(ctx ->
                         run(ctx, () -> place(ctx, registry, history, hasRotation, hasMirror, true)))));
     }
 
@@ -103,32 +118,58 @@ public final class SampleCommands {
                 Arrays.stream(Category.values()).map(Category::getSerializedName), builder));
     }
 
-    private static RequiredArgumentBuilder<CommandSourceStack, String> rules() {
+    private static RequiredArgumentBuilder<CommandSourceStack, String> rules(SampleRegistry registry) {
         return argument("rules", greedyString()).suggests((ctx, builder) -> {
-            int start = builder.getStart() + builder.getRemaining().lastIndexOf(' ') + 1;
+            String remaining = builder.getRemaining();
+            int start = builder.getStart() + remaining.lastIndexOf(' ') + 1;
             var offset = builder.createOffset(start);
-            return offset.getRemaining().isEmpty() ? offset.buildFuture()
-                    : SharedSuggestionProvider.suggest(MaterialPresets.names(), offset);
+            String token = offset.getRemaining();
+            if (registry == null) {
+                return token.isEmpty() ? offset.buildFuture()
+                        : SharedSuggestionProvider.suggest(MaterialPresets.swapNames(), offset);
+            }
+            var roles = registry.find(ctx.getSource().getServer(), getId(ctx, "sample")).stream()
+                    .flatMap(sample -> sample.cells().stream()).map(BuildingSample.Cell::role)
+                    .filter(role -> !role.isEmpty()).distinct().sorted().toList();
+            int equals = token.indexOf('=');
+            if (token.startsWith("@") && equals >= 0 && roles.contains(token.substring(1, equals))) {
+                if (token.length() == equals + 1) {
+                    return offset.createOffset(start + equals + 1).suggest("%").buildFuture();
+                }
+                if (token.charAt(equals + 1) == '%') {
+                    var preset = offset.createOffset(start + equals + 2);
+                    return SharedSuggestionProvider.suggest(preset.getRemaining().isEmpty()
+                            ? MaterialPresets.themeNames() : MaterialPresets.names(), preset);
+                }
+            }
+            var names = token.isEmpty() ? MaterialPresets.themeNames() : MaterialPresets.names();
+            return SharedSuggestionProvider.suggest(Stream.concat(names.stream(), roles.stream().map(role -> "@" + role + "=")),
+                    offset);
         });
     }
 
-    private static int list(CommandSourceStack source, SampleRegistry registry, Category category) {
+    private static int list(CommandSourceStack source, SampleRegistry registry, Category category, int page) {
         var samples = registry.list(source.getServer()).stream()
                 .filter(sample -> category == null || sample.category() == category).toList();
         return show(source, "Samples", samples.stream()
-                .map(sample -> sample.id() + " (" + sample.category().getSerializedName() + ")").toList());
+                .map(sample -> sample.id() + " (" + sample.category().getSerializedName() + ")").toList(), page);
     }
 
-    private static int presets(CommandSourceStack source, String prefix) {
+    private static int presets(CommandSourceStack source, String prefix, int page) {
         var names = MaterialPresets.names().stream().filter(name -> name.startsWith(prefix)).toList();
-        return show(source, "Material presets; filter by a more specific prefix", names);
+        return show(source, "Material presets", names, page);
     }
 
-    private static int show(CommandSourceStack source, String label, List<String> entries) {
-        int count = Math.min(24, entries.size());
-        String content = count == 0 ? "none" : String.join(", ", entries.subList(0, count));
-        String rest = count < entries.size() ? " (and " + (entries.size() - count) + " more)" : "";
-        source.sendSuccess(() -> Component.literal(label + ": " + content + rest), false);
+    private static int show(CommandSourceStack source, String label, List<String> entries, int page) {
+        int pages = Math.max(1, (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (page > pages) {
+            source.sendFailure(Component.literal(label + ": page " + page + " does not exist (1–" + pages + ")"));
+            return 0;
+        }
+        int start = (page - 1) * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, entries.size());
+        String content = entries.isEmpty() ? "none" : String.join(", ", entries.subList(start, end));
+        source.sendSuccess(() -> Component.literal(label + " (" + page + "/" + pages + "): " + content), false);
         return entries.size();
     }
 

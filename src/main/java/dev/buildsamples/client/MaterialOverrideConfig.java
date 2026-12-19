@@ -10,10 +10,19 @@ import java.util.Map;
 import java.util.Set;
 
 public final class MaterialOverrideConfig {
+    private String themePreset;
     private String woodTarget;
     private String stoneTarget;
     private final Map<String, String> roleTargets = new LinkedHashMap<>();
     private String customRules = "";
+
+    public String themePreset() {
+        return themePreset;
+    }
+
+    public void setThemePreset(String themePreset) {
+        this.themePreset = normalize(themePreset);
+    }
 
     public String woodTarget() {
         return woodTarget;
@@ -57,6 +66,7 @@ public final class MaterialOverrideConfig {
     }
 
     public void reset() {
+        themePreset = null;
         woodTarget = null;
         stoneTarget = null;
         roleTargets.clear();
@@ -64,7 +74,8 @@ public final class MaterialOverrideConfig {
     }
 
     public boolean hasAnyOverrides() {
-        return woodTarget != null || stoneTarget != null || !roleTargets.isEmpty() || !customRules.isEmpty();
+        return themePreset != null || woodTarget != null || stoneTarget != null
+                || !roleTargets.isEmpty() || !customRules.isEmpty();
     }
 
     public List<String> buildRuleTokens(BuildingSample sample) {
@@ -124,6 +135,15 @@ public final class MaterialOverrideConfig {
             }
         }
 
+        // Optional custom rules (evaluated before global presets & theme so explicit rules win)
+        if (!customRules.isEmpty()) {
+            for (String token : customRules.split("\\s+")) {
+                if (!token.isEmpty()) {
+                    tokens.add(token);
+                }
+            }
+        }
+
         // Global wood preset
         if (woodTarget != null && woodSet.contains(woodTarget)) {
             for (String source : allWoodFamilies) {
@@ -142,19 +162,18 @@ public final class MaterialOverrideConfig {
             }
         }
 
-        // Optional custom rules
-        if (!customRules.isEmpty()) {
-            for (String token : customRules.split("\\s+")) {
-                if (!token.isEmpty()) {
-                    tokens.add(token);
-                }
-            }
+        // Theme preset (lowest priority so role/custom/wood/stone overrides win on top of a theme)
+        if (themePreset != null && MaterialPresets.isTheme(themePreset)) {
+            tokens.add(themePreset);
         }
         return List.copyOf(tokens);
     }
 
     public String summaryText() {
         var parts = new ArrayList<String>();
+        if (themePreset != null) {
+            parts.add("Theme:" + themePreset.replaceFirst("^theme_", ""));
+        }
         if (woodTarget != null) {
             parts.add("Wood:" + woodTarget);
         }

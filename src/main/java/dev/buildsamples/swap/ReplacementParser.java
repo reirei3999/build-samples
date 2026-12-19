@@ -33,6 +33,10 @@ public final class ReplacementParser {
             String token = raw.strip();
             String[] pair = token.split("=", -1);
             if (pair.length == 1) {
+                if (sample == null && MaterialPresets.isTheme(token)) {
+                    throw new IllegalArgumentException(
+                            "Theme presets require sample roles and are only available during placement");
+                }
                 rules.add(MaterialPresets.find(token)
                         .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + token)));
             } else if (pair.length == 2 && !pair[0].isEmpty() && !pair[1].isEmpty()) {
@@ -57,7 +61,7 @@ public final class ReplacementParser {
             if (to.startsWith("%")) {
                 var preset = MaterialPresets.find(to.substring(1))
                         .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + to));
-                return (state, cellRole) -> role.equals(cellRole) ? preset.replace(state, cellRole) : Optional.empty();
+                return Replacement.forRole(role, preset);
             }
             return Replacement.role(role, block(to));
         }
