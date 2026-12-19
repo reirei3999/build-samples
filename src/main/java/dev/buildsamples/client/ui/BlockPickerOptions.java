@@ -22,11 +22,12 @@ final class BlockPickerOptions {
     static final String LABEL = "screen.build_samples.block_picker.";
 
     enum Scope {
-        THEME, WOOD, STONE, ROLE, LEAF, FLOWER;
+        THEME, WOOD, STONE, ROOF, ROLE, LEAF, FLOWER;
 
         static Scope forRole(String role) {
             return switch (role) {
                 case "wood" -> WOOD;
+                case "roof" -> ROOF;
                 case "leaf" -> LEAF;
                 case "flower" -> FLOWER;
                 default -> ROLE;
@@ -43,6 +44,7 @@ final class BlockPickerOptions {
             case THEME -> Presets.THEMES;
             case WOOD -> Presets.WOOD;
             case STONE -> Presets.STONE;
+            case ROOF -> RoleBlocks.ROOFS;
             case ROLE -> RoleBlocks.ENTRIES;
             case LEAF -> RoleBlocks.LEAVES;
             case FLOWER -> RoleBlocks.FLOWERS;
@@ -85,7 +87,7 @@ final class BlockPickerOptions {
                     .map(family -> entry(family, block, block.getName())).orElse(null);
             case STONE -> MaterialPresets.stoneFamilyOf(block)
                     .map(family -> entry(family, block, block.getName())).orElse(null);
-            case ROLE -> isExactTarget(block) ? entry(id, block, block.getName()) : null;
+            case ROLE, ROOF -> isExactTarget(block) ? entry(id, block, block.getName()) : null;
             case LEAF, FLOWER -> selected(scope, id);
         };
     }
@@ -131,6 +133,11 @@ final class BlockPickerOptions {
                 Stream.concat(Presets.WOOD.stream(), Presets.STONE.stream())
                         .map(family -> new Entry(family.value(), family.blockId(), family.category(), family.item(),
                                 Component.translatable(LABEL + "family", family.label())))).toList();
+        static final List<Entry> ROOFS = Stream.concat(ENTRIES.stream(), MaterialPresets.roofFamilies().stream()
+                .filter(name -> MaterialPresets.familyIcon(name).isEmpty())
+                .flatMap(name -> MaterialPresets.roofFamilyIcon(name).stream()
+                        .map(block -> entry(name, block, Component.translatable(LABEL + "family", block.getName())))))
+                .toList();
 
         private static List<Entry> foliage(Class<? extends Block> type) {
             return BuiltInRegistries.BLOCK.stream().filter(type::isInstance).filter(BlockPickerOptions::isExactTarget)

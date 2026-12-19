@@ -1,15 +1,29 @@
 package dev.buildsamples.client.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.client.ui.SampleBrowserScreen.BrowsePanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.CapturePanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.PreviewPanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.RolePickerPage;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SampleBrowserLayoutTest {
+    @Test
+    void materialSteppersCycleInBothDirectionsThroughDefault() {
+        var options = List.of("spruce", "dark_oak", "copper");
+        assertEquals("spruce", SampleBrowserScreen.stepOption(options, null, 1));
+        assertEquals("dark_oak", SampleBrowserScreen.stepOption(options, "spruce", 1));
+        assertNull(SampleBrowserScreen.stepOption(options, "copper", 1));
+        assertEquals("copper", SampleBrowserScreen.stepOption(options, null, -1));
+        assertEquals("dark_oak", SampleBrowserScreen.stepOption(options, "copper", -1));
+        assertNull(SampleBrowserScreen.stepOption(options, "spruce", -1));
+        assertEquals("copper", SampleBrowserScreen.stepOption(options, "minecraft:red_wool", -1));
+    }
+
     @Test
     void compact427By240LayoutReservesInspectorSpaceForRolePickers() {
         int inspectorStart = 34;

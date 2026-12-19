@@ -15,6 +15,7 @@ import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
 import java.util.List;
@@ -22,11 +23,13 @@ import java.util.OptionalInt;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -122,6 +125,51 @@ class GhostPreviewAndMaterialTest {
                 assertSame(Blocks.STONE_BRICKS, replaced.getBlock());
             }
         }
+    }
+
+    @Test
+    void materialFamiliesChangeRoofShapesAndKeepExactRoleOverrides() {
+        var sample = new BuildingSample(Identifier.parse("build_samples:test_steppers"), BuildingSample.Category.ROOF,
+                List.of(
+                        new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_STAIRS.defaultBlockState()
+                                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST), "roof"),
+                        new BuildingSample.Cell(BlockPos.ZERO.east(), Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState(), "roof"),
+                        new BuildingSample.Cell(BlockPos.ZERO.north(), Blocks.STONE_BRICK_WALL.defaultBlockState(), "wall"),
+                        new BuildingSample.Cell(BlockPos.ZERO.south(), Blocks.OAK_WOOD.defaultBlockState(), "frame")));
+        var config = new MaterialOverrideConfig();
+        config.setWoodTarget("bamboo");
+        config.setStoneTarget("mud_brick");
+
+        for (String family : MaterialPresets.roofFamilies()) {
+            assertTrue(MaterialPresets.roofFamilyIcon(family).isPresent(), family);
+        }
+        config.setRoleTarget("roof", "copper");
+        var palette = config.toPalette("test", "Test");
+        for (var tokens : List.of(config.buildRuleTokens(sample), palette.toRuleTokens(sample, null))) {
+            var rules = ReplacementParser.parse(tokens, sample, null);
+            var replaced = sample.cells().stream().map(cell -> Replacement.apply(rules, cell)).toList();
+            assertEquals(Identifier.withDefaultNamespace("cut_copper_stairs"),
+                    BuiltInRegistries.BLOCK.getKey(replaced.get(0).getBlock()));
+            assertEquals(Direction.WEST, replaced.get(0).getValue(BlockStateProperties.HORIZONTAL_FACING));
+            assertEquals(Identifier.withDefaultNamespace("cut_copper_slab"),
+                    BuiltInRegistries.BLOCK.getKey(replaced.get(1).getBlock()));
+            assertSame(Blocks.MUD_BRICK_WALL, replaced.get(2).getBlock());
+            assertSame(Blocks.BAMBOO_BLOCK, replaced.get(3).getBlock());
+        }
+
+        config.setRoleTarget("roof", "terracotta");
+        var rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        assertSame(Blocks.TERRACOTTA, Replacement.apply(rules, sample.cells().getFirst()).getBlock());
+        config.setRoleTarget("roof", "minecraft:iron_block");
+        rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        assertSame(Blocks.IRON_BLOCK, Replacement.apply(rules, sample.cells().getFirst()).getBlock());
+
+        config.setThemePreset("theme_forest_village");
+        config.setWoodTarget("oak");
+        config.setStoneTarget("stone_brick");
+        rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
+        assertSame(Blocks.STONE_BRICK_WALL, Replacement.apply(rules, sample.cells().get(2)).getBlock());
+        assertSame(Blocks.OAK_WOOD, Replacement.apply(rules, sample.cells().get(3)).getBlock());
     }
 
     @Test

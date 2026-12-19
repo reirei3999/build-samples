@@ -19,6 +19,10 @@ public final class MaterialPresets {
     static final Map<String, Map<String, Block>> STONE = stones();
     static final Map<String, Map<String, Block>> GLASS = glasses();
     static final Map<String, Map<String, Block>> FOLIAGE = foliages();
+    private static final List<String> ROOF_TARGETS = List.of("spruce", "dark_oak", "deepslate_tile",
+            "copper", "brick", "nether_brick", "terracotta", "prismarine", "dark_prismarine");
+    private static final String ROOF_PREFIX = "roof_to_";
+    private static final Map<String, Map<String, Block>> ROOFS = roofs();
     private static final List<Map<String, Map<String, Block>>> FAMILIES = List.of(WOOD, STONE, GLASS, FOLIAGE);
     private static final List<String> SWAP_NAMES = namesFor(FAMILIES);
 
@@ -60,6 +64,19 @@ public final class MaterialPresets {
 
     public static List<String> stoneFamilies() {
         return List.copyOf(STONE.keySet());
+    }
+
+    public static List<String> roofFamilies() {
+        return ROOF_TARGETS;
+    }
+
+    public static Optional<Block> roofFamilyIcon(String family) {
+        return Optional.ofNullable(ROOFS.get(family)).map(parts -> parts.get("full"));
+    }
+
+    public static Optional<String> roofRoleToken(String role, String family) {
+        return "roof".equals(role) && ROOFS.containsKey(family)
+                ? Optional.of("@roof=%" + ROOF_PREFIX + family) : Optional.empty();
     }
 
     public static List<String> glassFamilies() {
@@ -110,6 +127,10 @@ public final class MaterialPresets {
         if (isWeathering(name)) {
             return WeatheringPresets.find(name);
         }
+        if (name.startsWith(ROOF_PREFIX)) {
+            return Optional.ofNullable(ROOFS.get(name.substring(ROOF_PREFIX.length())))
+                    .map(MaterialPresets::roofReplacement);
+        }
         String[] pair = name.split("_to_", -1);
         if (pair.length != 2) {
             return Optional.empty();
@@ -120,8 +141,16 @@ public final class MaterialPresets {
             if (source != null && target != null) {
                 var replacement = new HashMap<Block, Block>();
                 source.forEach((part, block) -> {
-                    if (target.containsKey(part)) {
-                        replacement.put(block, target.get(part));
+                    Block mapped = target.get(part);
+                    if (mapped == null && pair[1].equals("bamboo")) {
+                        mapped = switch (part) {
+                            case "wood" -> target.get("log");
+                            case "stripped_wood" -> target.get("stripped_log");
+                            default -> null;
+                        };
+                    }
+                    if (mapped != null) {
+                        replacement.put(block, mapped);
                     }
                 });
                 return Optional.of(Replacement.palette(replacement));
@@ -173,6 +202,7 @@ public final class MaterialPresets {
         stone(families, "polished_diorite", "polished_diorite", "polished_diorite");
         stone(families, "polished_granite", "polished_granite", "polished_granite");
         stone(families, "tuff_brick", "tuff_bricks", "tuff_brick");
+        stone(families, "mud_brick", "mud_bricks", "mud_brick");
         stone(families, "quartz", "quartz_block", "quartz");
         stone(families, "prismarine_brick", "prismarine_bricks", "prismarine_brick");
         stone(families, "nether_brick", "nether_bricks", "nether_brick");
@@ -208,6 +238,41 @@ public final class MaterialPresets {
         add(families.get("quartz"), "pillar", "quartz_pillar");
         add(families.get("purpur"), "pillar", "purpur_pillar");
         return families;
+    }
+
+    private static Map<String, Map<String, Block>> roofs() {
+        var families = new LinkedHashMap<String, Map<String, Block>>();
+        WOOD.forEach((name, parts) -> {
+            var roof = new HashMap<String, Block>();
+            roof.put("full", parts.get("planks"));
+            roof.put("stairs", parts.get("stairs"));
+            roof.put("slab", parts.get("slab"));
+            families.put(name, roof);
+        });
+        families.putAll(STONE);
+        for (String prefix : List.of("", "exposed_", "weathered_", "oxidized_")) {
+            stone(families, prefix + "copper", prefix + "cut_copper", prefix + "cut_copper");
+        }
+        stone(families, "terracotta", "terracotta", "terracotta");
+        for (String color : List.of("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+                "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")) {
+            String terracotta = color + "_terracotta";
+            stone(families, terracotta, terracotta, terracotta);
+        }
+        return families;
+    }
+
+    private static Replacement roofReplacement(Map<String, Block> target) {
+        var replacement = new HashMap<Block, Block>();
+        for (var source : ROOFS.values()) {
+            source.forEach((shape, block) -> {
+                Block mapped = target.getOrDefault(shape, target.get("full"));
+                if (block != null && mapped != null) {
+                    replacement.put(block, mapped);
+                }
+            });
+        }
+        return Replacement.palette(replacement);
     }
 
     private static Map<String, Map<String, Block>> glasses() {

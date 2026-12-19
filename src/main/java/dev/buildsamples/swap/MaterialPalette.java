@@ -201,7 +201,10 @@ public record MaterialPalette(
             if (!sampleRoles.contains(role)) {
                 continue;
             }
-            if (woodSet.contains(target)) {
+            var roofToken = MaterialPresets.roofRoleToken(role, target);
+            if (roofToken.isPresent()) {
+                tokens.add(roofToken.get());
+            } else if (woodSet.contains(target)) {
                 for (String source : roleWood.getOrDefault(role, Set.of())) {
                     if (!source.equals(target)) {
                         tokens.add("@" + role + "=%" + source + "_to_" + target);
@@ -247,14 +250,14 @@ public record MaterialPalette(
 
         if (wood != null && woodSet.contains(wood)) {
             for (String source : allWood) {
-                if (!source.equals(wood)) {
+                if (!source.equals(wood) || themePreset != null) {
                     tokens.add(source + "_to_" + wood);
                 }
             }
         }
         if (stone != null && stoneSet.contains(stone)) {
             for (String source : allStone) {
-                if (!source.equals(stone)) {
+                if (!source.equals(stone) || themePreset != null) {
                     tokens.add(source + "_to_" + stone);
                 }
             }

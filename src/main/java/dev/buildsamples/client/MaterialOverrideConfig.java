@@ -293,7 +293,10 @@ public final class MaterialOverrideConfig {
             if (!sampleRoles.contains(role)) {
                 continue;
             }
-            if (woodSet.contains(target)) {
+            var roofToken = MaterialPresets.roofRoleToken(role, target);
+            if (roofToken.isPresent()) {
+                tokens.add(roofToken.get());
+            } else if (woodSet.contains(target)) {
                 for (String source : roleWoodFamilies.getOrDefault(role, Set.of())) {
                     tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
@@ -335,7 +338,7 @@ public final class MaterialOverrideConfig {
         // Global wood preset
         if (woodTarget != null && woodSet.contains(woodTarget)) {
             for (String source : allWoodFamilies) {
-                if (!source.equals(woodTarget)) {
+                if (!source.equals(woodTarget) || themePreset != null) {
                     tokens.add(source + "_to_" + woodTarget);
                 }
             }
@@ -344,7 +347,7 @@ public final class MaterialOverrideConfig {
         // Global stone preset
         if (stoneTarget != null && stoneSet.contains(stoneTarget)) {
             for (String source : allStoneFamilies) {
-                if (!source.equals(stoneTarget)) {
+                if (!source.equals(stoneTarget) || themePreset != null) {
                     tokens.add(source + "_to_" + stoneTarget);
                 }
             }
