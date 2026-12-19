@@ -53,17 +53,19 @@ class SwapPlanTest {
     void selectsTheMatchingBedPartAcrossAChunkBoundary() {
         var foot = new BlockPos(15, 0, 0);
         var head = foot.east();
-        var original = Blocks.RED_BED.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+        var red = Blocks.BED.red();
+        var blue = Blocks.BED.blue();
+        var original = red.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
         var states = Map.of(
                 foot, original.setValue(BlockStateProperties.BED_PART, BedPart.FOOT),
                 head, original.setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
         var checked = new ArrayList<BlockPos>();
         var planned = BuildEdits.planSwap(List.of(head), states::get, checked::add,
-                List.of(Replacement.block(Blocks.RED_BED, Blocks.BLUE_BED)));
+                List.of(Replacement.block(red, blue)));
 
         assertEquals(List.of(foot), checked);
-        assertSame(Blocks.BLUE_BED, planned.get(foot).getBlock());
-        assertSame(Blocks.BLUE_BED, planned.get(head).getBlock());
+        assertSame(blue, planned.get(foot).getBlock());
+        assertSame(blue, planned.get(head).getBlock());
         assertEquals(BedPart.FOOT, planned.get(foot).getValue(BlockStateProperties.BED_PART));
         assertEquals(Direction.EAST, planned.get(foot).getValue(BlockStateProperties.HORIZONTAL_FACING));
     }
