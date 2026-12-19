@@ -6,7 +6,11 @@ import dev.buildsamples.client.GhostPreviewState;
 import dev.buildsamples.client.GhostPreviewState.PreviewSnapshot;
 import dev.buildsamples.client.MaterialOverrideConfig;
 import dev.buildsamples.client.SamplePreviewGeometry;
+import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.SampleTransform;
+import dev.buildsamples.swap.Replacement;
+import dev.buildsamples.swap.ReplacementParser;
+import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
@@ -47,7 +51,14 @@ abstract class HousePreviewScreen extends Screen {
 
     static PreviewSnapshot resolvePreview(BuildingSample sample, SampleTransform transform,
                                           MaterialOverrideConfig materials, HolderLookup.Provider registries) {
-        return SamplePreviewGeometry.resolve(sample, BlockPos.ZERO, transform, materials.buildRuleTokens(sample), registries);
+        List<Replacement> rules;
+        try {
+            rules = ReplacementParser.parse(materials.buildRuleTokens(sample), sample, registries);
+        } catch (IllegalArgumentException e) {
+            rules = List.of();
+        }
+        var baked = rules.isEmpty() ? sample : HouseComposer.bake(sample, sample.id(), rules);
+        return SamplePreviewGeometry.resolve(baked, BlockPos.ZERO, transform, List.of(), registries);
     }
 
     @Override
