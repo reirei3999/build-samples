@@ -40,8 +40,7 @@ final class MaterialPaletteScreen extends Screen {
     private String draftWood;
     private String draftStone;
     private String draftWall;
-    private String draftRoof;
-    private String draftRoofFamily;
+    private RoofDraft draftRoof;
     private String draftFrame;
     private String draftTrim;
     private String draftFloor;
@@ -203,10 +202,7 @@ final class MaterialPaletteScreen extends Screen {
         // Row 1: Wall | Roof
         addCycleButton(x, y, halfW, rowH, "Wall", draftWall, STRUCTURE_OPTIONS, val -> draftWall = val);
         addCycleButton(x + halfW + 4, y, panelWidth - halfW - 4, rowH, "Roof",
-                draftRoof == null ? draftRoofFamily : draftRoof, STRUCTURE_OPTIONS, val -> {
-                    draftRoof = val;
-                    draftRoofFamily = null;
-                });
+                draftRoof.target(), STRUCTURE_OPTIONS, val -> draftRoof = draftRoof.withCycledTarget(val));
         y += rowStep;
 
         // Row 2: Frame | Trim
@@ -287,8 +283,7 @@ final class MaterialPaletteScreen extends Screen {
         draftWood = palette.wood();
         draftStone = palette.stone();
         draftWall = palette.wall();
-        draftRoof = palette.roof();
-        draftRoofFamily = palette.roofFamily();
+        draftRoof = new RoofDraft(palette.roof(), palette.roofFamily());
         draftFrame = palette.frame();
         draftTrim = palette.trim();
         draftFloor = palette.floor();
@@ -330,8 +325,8 @@ final class MaterialPaletteScreen extends Screen {
         try {
             var palette = new MaterialPalette(
                     id, display, draftTheme, draftWood, draftStone,
-                    draftWall, draftRoof, draftFrame, draftTrim, draftFloor, draftGlass, draftFoliage,
-                    draftExtraRoles, draftCustomRules, draftWeathering, draftSeedMode, draftRoofFamily);
+                    draftWall, draftRoof.override(), draftFrame, draftTrim, draftFloor, draftGlass, draftFoliage,
+                    draftExtraRoles, draftCustomRules, draftWeathering, draftSeedMode, draftRoof.family());
             store.save(palette);
             selectedId = palette.id();
             reloadPalettes();
@@ -458,6 +453,16 @@ final class MaterialPaletteScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    record RoofDraft(String override, String family) {
+        String target() {
+            return override == null ? family : override;
+        }
+
+        RoofDraft withCycledTarget(String target) {
+            return new RoofDraft(target, override == null ? null : family);
+        }
     }
 
     private static List<String> buildStructureOptions() {
