@@ -66,6 +66,14 @@ public final class GhostPreviewState {
         invalidateCache();
     }
 
+    public void refreshSample(BuildingSample updated) {
+        if (updated == null) {
+            return;
+        }
+        this.selectedSample = updated;
+        invalidateCache();
+    }
+
     public boolean isPreviewActive() {
         return previewActive && selectedSample != null;
     }

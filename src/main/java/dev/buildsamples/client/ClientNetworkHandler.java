@@ -27,7 +27,7 @@ public final class ClientNetworkHandler {
                     var state = GhostPreviewState.get();
                     if (state.selectedSample() != null) {
                         ClientSampleStore.get().find(state.selectedSample().id())
-                                .ifPresent(updated -> state.selectSample(updated, state.isPreviewActive()));
+                                .ifPresent(state::refreshSample);
                     }
                 }));
 
