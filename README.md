@@ -20,7 +20,7 @@ Build with **JDK 25** and `./gradlew build` (Windows: `gradlew.bat build`). Put 
 - Capture, placement and swapping require the server's game-master permission. Edits are limited to loaded chunks inside the world border and up to 32,768 cells. Capture skips air and block entities, does not capture entities, and anchors the sample to the minimum corner. Captured wall/window/roof/floor cells get that category's role.
 - Placement mirrors first across `x` or `z` (or `none`), then rotates clockwise by `0`, `90`, `180` or `270` degrees around the supplied origin. All of those options can be omitted before `with`.
 - Rules are space-separated and the first applicable rule for each block wins. Use `oak_planks=spruce_planks` for specific blocks, `#minecraft:planks=minecraft:stone_bricks` for a tag, or a named family preset such as `oak_to_spruce` or `stone_brick_to_deepslate_tile`. Presets convert corresponding wood or stone parts and leave unmatched parts alone. Placement also accepts `@roof=deepslate_tile_stairs` or `@roof=%oak_to_spruce` to change only that role. Regions do not retain sample roles after placement.
-- Edits overwrite existing blocks at their targets; there is no undo command or block-entity backup in this version.
+- Edits overwrite existing blocks at their targets. Region swaps retain block-entity data when the replacement supports the same block-entity type (for example, oak sign to spruce sign). There is no undo command.
 
 ## Extension points
 

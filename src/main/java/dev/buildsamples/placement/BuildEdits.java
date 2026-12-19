@@ -85,6 +85,14 @@ public final class BuildEdits {
             }
         }
         for (Change change : written) {
+            BlockPos pos = change.pos();
+            var state = level.getBlockState(pos);
+            var shaped = Block.updateFromNeighbourShapes(state, level, pos);
+            if (state != shaped) {
+                level.setBlock(pos, shaped, BATCH_WRITE_FLAGS);
+            }
+        }
+        for (Change change : written) {
             finalizeBlock(level, change);
         }
         var changes = new ArrayList<Change>();
