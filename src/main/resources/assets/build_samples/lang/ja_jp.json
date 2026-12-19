@@ -115,6 +115,8 @@
   "screen.build_samples.stone": "石材",
   "screen.build_samples.roof": "屋根材",
   "screen.build_samples.town_palette": "街パレット",
+  "screen.build_samples.inspector_tools": "操作",
+  "screen.build_samples.inspector_materials": "素材",
   "screen.build_samples.material_step_previous": "%s：前へ",
   "screen.build_samples.material_step_next": "%s：次へ",
   "screen.build_samples.weathering": "風化",

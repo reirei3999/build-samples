@@ -115,6 +115,8 @@
   "screen.build_samples.stone": "Stone",
   "screen.build_samples.roof": "Roof",
   "screen.build_samples.town_palette": "Town Palette",
+  "screen.build_samples.inspector_tools": "Tools",
+  "screen.build_samples.inspector_materials": "Materials",
   "screen.build_samples.material_step_previous": "Previous: %s",
   "screen.build_samples.material_step_next": "Next: %s",
   "screen.build_samples.weathering": "Wear",

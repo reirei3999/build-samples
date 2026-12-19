@@ -60,6 +60,8 @@ public final class SampleBrowserScreen extends Screen {
     private String searchQuery = "";
     private int scrollOffset;
     private int rolePage;
+    private boolean showInspectorTools;
+    private int inspectorToggleWidth;
     private long lastCardClickMs;
     private Identifier lastClickedId;
     private PreviewPanelLayout previewLayout;
@@ -400,12 +402,27 @@ public final class SampleBrowserScreen extends Screen {
         // Middle controls start cleanly below the 2-line sample header
         int curY = insY + (compact ? 25 : 34);
         var materials = state.materials();
+        boolean showTools = true;
+        inspectorToggleWidth = 0;
         if (previewLayout != null) {
-            curY = addPreviewMaterialSteppers(materials, insX + pad, curY, btnW, compact ? 14 : btnH);
+            var palettes = savedPalettes();
+            int stepperHeight = compact ? 14 : btnH;
+            if (needsInspectorPages(maxGlobalY - curY, rowStep, stepperHeight, !palettes.isEmpty())) {
+                showTools = showInspectorTools;
+                inspectorToggleWidth = 58;
+                var label = materialLabel(showTools ? "inspector_materials" : "inspector_tools");
+                addRenderableWidget(Button.builder(label, button -> {
+                    showInspectorTools = !showInspectorTools;
+                    rebuildWidgets();
+                }).bounds(insX + insW - pad - inspectorToggleWidth, insY + pad, inspectorToggleWidth, btnH).build());
+            }
+            if (inspectorToggleWidth == 0 || !showTools) {
+                curY = addPreviewMaterialSteppers(materials, palettes, insX + pad, curY, btnW, stepperHeight);
+            }
         }
 
         // Transform row 1: Rotate + Mirror
-        if (curY + btnH <= maxGlobalY) {
+        if (showTools && curY + btnH <= maxGlobalY) {
             addRenderableWidget(Button.builder(
                     Component.literal(Component.translatable("screen.build_samples.rotate").getString()
                             + ":" + GhostPreviewState.rotationLabel(state.rotation())),
@@ -425,7 +442,7 @@ public final class SampleBrowserScreen extends Screen {
         }
 
         // Transform row 2: Grid Snap + Reset Transform
-        if (curY + btnH + 2 <= maxGlobalY) {
+        if (showTools && curY + btnH + 2 <= maxGlobalY) {
             addRenderableWidget(Button.builder(
                     Component.literal(Component.translatable("screen.build_samples.snap").getString()
                             + ":" + state.gridSnap() + "x"),
@@ -463,7 +480,7 @@ public final class SampleBrowserScreen extends Screen {
         }
 
         // Weathering / Per-placement variation row
-        if (curY + btnH <= maxGlobalY) {
+        if (showTools && curY + btnH <= maxGlobalY) {
             String weatherVal = weatheringLabel(materials.weatheringMode());
             addRenderableWidget(Button.builder(
                     Component.literal(Component.translatable("screen.build_samples.weathering").getString()
@@ -564,7 +581,25 @@ public final class SampleBrowserScreen extends Screen {
         }
     }
 
-    private int addPreviewMaterialSteppers(MaterialOverrideConfig materials, int x, int y, int width, int height) {
+    static boolean needsInspectorPages(int availableHeight, int toolRowStep, int stepperHeight, boolean hasPalettes) {
+        int stepperRows = hasPalettes ? 5 : 4;
+        return availableHeight < stepperRows * (stepperHeight + 2) + 3 * toolRowStep;
+    }
+
+    private List<MaterialPalette> savedPalettes() {
+        if (savedPalettes == null) {
+            try {
+                savedPalettes = MaterialPaletteStore.defaultStore().list();
+            } catch (IOException e) {
+                LOGGER.warn("Could not read saved town palettes", e);
+                savedPalettes = List.of();
+            }
+        }
+        return savedPalettes;
+    }
+
+    private int addPreviewMaterialSteppers(MaterialOverrideConfig materials, List<MaterialPalette> palettes,
+                                           int x, int y, int width, int height) {
         int step = height + 2;
         addMaterialStepper(materialLabel("theme"), Scope.THEME, MaterialPresets.themeNames(),
                 materials.themePreset(), materials::setThemePreset, x, y, width, height);
@@ -576,30 +611,22 @@ public final class SampleBrowserScreen extends Screen {
                 x, y + step * 3, width, height);
         y += step * 4;
 
-        if (savedPalettes == null) {
-            try {
-                savedPalettes = MaterialPaletteStore.defaultStore().list();
-            } catch (IOException e) {
-                LOGGER.warn("Could not read saved town palettes", e);
-                savedPalettes = List.of();
-            }
-        }
-        if (!savedPalettes.isEmpty()) {
+        if (!palettes.isEmpty()) {
             var slot = materialLabel("town_palette");
-            var ids = savedPalettes.stream().map(MaterialPalette::id).toList();
+            var ids = palettes.stream().map(MaterialPalette::id).toList();
             String current = materials.activePaletteId();
-            MaterialPalette palette = findSavedPalette(current);
+            MaterialPalette palette = findSavedPalette(palettes, current);
             Component label = palette == null ? defaultMaterialLabel() : Component.literal(palette.displayName());
             addStepper(slot, label, () -> minecraft.gui.setScreen(new MaterialPaletteScreen(this)),
-                    delta -> materials.applyPalette(findSavedPalette(stepOption(ids, current, delta))),
+                    delta -> materials.applyPalette(findSavedPalette(palettes, stepOption(ids, current, delta))),
                     x, y, width, height);
             y += step;
         }
         return y;
     }
 
-    private MaterialPalette findSavedPalette(String id) {
-        return savedPalettes.stream().filter(palette -> palette.id().equals(id)).findFirst().orElse(null);
+    private static MaterialPalette findSavedPalette(List<MaterialPalette> palettes, String id) {
+        return palettes.stream().filter(palette -> palette.id().equals(id)).findFirst().orElse(null);
     }
 
     private void addMaterialStepper(Component slot, Scope scope, List<String> options, String current,
@@ -1020,11 +1047,12 @@ public final class SampleBrowserScreen extends Screen {
         BuildingSample selected = state.selectedSample();
         if (selected != null) {
             var dims = ClientSampleStore.dimensionsOf(selected);
-            graphics.text(font, truncate(prettyName(selected.id().getPath()), insW - 12),
+            int headerWidth = insW - 12 - inspectorToggleWidth;
+            graphics.text(font, truncate(prettyName(selected.id().getPath()), headerWidth),
                     insX + 6, insY + 4, 0xFF7CE8FF, true);
             String info = categoryLabel(selected.category()).getString() + " | " + dims.label()
                     + " | " + selected.cells().size() + " blk";
-            graphics.text(font, truncate(info, insW - 12),
+            graphics.text(font, truncate(info, headerWidth),
                     insX + 6, insY + 14, 0xFFCBD5E1, false);
             if (!compact) {
                 graphics.text(font, truncate(selected.id().toString(), insW - 12),
