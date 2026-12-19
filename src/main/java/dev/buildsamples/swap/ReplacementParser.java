@@ -1,0 +1,86 @@
+package dev.buildsamples.swap;
+
+import dev.buildsamples.api.BuildingSample;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.block.Block;
+
+public final class ReplacementParser {
+    private ReplacementParser() {}
+
+    public static List<Replacement> parse(String rawRules, BuildingSample sample, HolderLookup.Provider registries) {
+        if (rawRules == null || rawRules.isBlank()) {
+            return List.of();
+        }
+        return parse(List.of(rawRules.strip().split("\\s+")), sample, registries);
+    }
+
+    public static List<Replacement> parse(List<String> tokens, BuildingSample sample, HolderLookup.Provider registries) {
+        if (tokens == null || tokens.isEmpty()) {
+            return List.of();
+        }
+        var rules = new ArrayList<Replacement>(tokens.size());
+        for (String raw : tokens) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String token = raw.strip();
+            String[] pair = token.split("=", -1);
+            if (pair.length == 1) {
+                rules.add(MaterialPresets.find(token)
+                        .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + token)));
+            } else if (pair.length == 2 && !pair[0].isEmpty() && !pair[1].isEmpty()) {
+                rules.add(parseReplacement(registries, sample, pair[0], pair[1]));
+            } else {
+                throw new IllegalArgumentException("Expected source=target or a named preset: " + token);
+            }
+        }
+        return List.copyOf(rules);
+    }
+
+    private static Replacement parseReplacement(HolderLookup.Provider registries, BuildingSample sample,
+                                                String from, String to) {
+        if (from.startsWith("@")) {
+            String role = from.substring(1);
+            if (sample == null) {
+                throw new IllegalArgumentException("Sample roles are only available during placement");
+            }
+            if (role.isEmpty() || sample.cells().stream().noneMatch(cell -> cell.role().equals(role))) {
+                throw new IllegalArgumentException("Unknown role for " + sample.id() + ": " + from);
+            }
+            if (to.startsWith("%")) {
+                var preset = MaterialPresets.find(to.substring(1))
+                        .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + to));
+                return (state, cellRole) -> role.equals(cellRole) ? preset.replace(state, cellRole) : Optional.empty();
+            }
+            return Replacement.role(role, block(to));
+        }
+        if (from.startsWith("#")) {
+            var tag = TagKey.create(Registries.BLOCK, identifier(from.substring(1)));
+            if (registries != null && registries.lookupOrThrow(Registries.BLOCK).get(tag).isEmpty()) {
+                throw new IllegalArgumentException("Unknown block tag: " + from);
+            }
+            return Replacement.tag(tag, block(to));
+        }
+        return Replacement.block(block(from), block(to));
+    }
+
+    private static Identifier identifier(String text) {
+        var id = Identifier.tryParse(text);
+        if (text.isEmpty() || id == null || id.getPath().isEmpty()) {
+            throw new IllegalArgumentException("Invalid ID: " + text);
+        }
+        return id;
+    }
+
+    private static Block block(String text) {
+        return BuiltInRegistries.BLOCK.getOptional(identifier(text))
+                .orElseThrow(() -> new IllegalArgumentException("Unknown block: " + text));
+    }
+}

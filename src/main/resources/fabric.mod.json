@@ -5,7 +5,10 @@
   "name": "Build Samples",
   "description": "Reusable, customizable building samples.",
   "environment": "*",
-  "entrypoints": { "main": ["dev.buildsamples.BuildSamples"] },
+  "entrypoints": {
+    "main": ["dev.buildsamples.BuildSamples"],
+    "client": ["dev.buildsamples.client.BuildSamplesClient"]
+  },
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "26.3",

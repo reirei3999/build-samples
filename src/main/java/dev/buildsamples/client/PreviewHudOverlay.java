@@ -1,0 +1,102 @@
+package dev.buildsamples.client;
+
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+public final class PreviewHudOverlay {
+    private static final Identifier HUD_ID = Identifier.fromNamespaceAndPath("build_samples", "preview_hud");
+
+    private PreviewHudOverlay() {}
+
+    public static void register() {
+        HudElementRegistry.addLast(HUD_ID, PreviewHudOverlay::render);
+    }
+
+    private static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return;
+        }
+        Font font = mc.font;
+        int screenWidth = graphics.guiWidth();
+        int screenHeight = graphics.guiHeight();
+        var state = GhostPreviewState.get();
+        var store = ClientSampleStore.get();
+
+        // Active ghost preview HUD card above hotbar
+        if (state.isPreviewActive()) {
+            var sample = state.selectedSample();
+            var dims = ClientSampleStore.dimensionsOf(sample);
+            String lockTag = state.isLocked() ? " [LOCKED]" : "";
+            String line1 = sample.id().getPath()
+                    + "  (" + sample.category().getSerializedName()
+                    + " | " + dims.label()
+                    + " | " + sample.cells().size() + " blocks)" + lockTag;
+            String line2 = "Rot: " + GhostPreviewState.rotationLabel(state.rotation())
+                    + "  |  Mirror: " + GhostPreviewState.mirrorLabel(state.mirror())
+                    + "  |  Snap: " + state.gridSnap() + "x"
+                    + "  |  Y: " + (state.yOffset() >= 0 ? "+" + state.yOffset() : state.yOffset())
+                    + "  |  Dist: " + Math.round(state.distance())
+                    + "  |  Undo/Redo: " + store.undoCount() + "/" + store.redoCount();
+            String line3 = state.materials().hasAnyOverrides()
+                    ? "Materials: " + state.materials().summaryText()
+                    : Component.translatable("hud.build_samples.controls").getString();
+
+            int maxTextW = Math.max(font.width(line1), Math.max(font.width(line2), font.width(line3)));
+            int boxW = Math.min(screenWidth - 16, maxTextW + 20);
+            int boxH = 40;
+            int x = (screenWidth - boxW) / 2;
+            int y = screenHeight - 98;
+            int borderColor = state.isLocked() ? 0xFFFFC83D : 0xFF38D9FF;
+
+            graphics.fill(x, y, x + boxW, y + boxH, 0xCC101824);
+            graphics.outline(x, y, boxW, boxH, borderColor);
+            graphics.text(font, line1, x + 10, y + 5, state.isLocked() ? 0xFFFFDF73 : 0xFF7CE8FF, true);
+            graphics.text(font, line2, x + 10, y + 16, 0xFFE2E8F0, true);
+            graphics.text(font, line3, x + 10, y + 27, 0xFF94A3B8, true);
+        }
+
+        // Capture selection badge in top-right when Pos 1 or Pos 2 is set
+        if (state.capturePos1() != null) {
+            BlockPos p1 = state.capturePos1();
+            BlockPos p2 = state.capturePos2();
+            String title = Component.translatable("hud.build_samples.capture_selection").getString();
+            String detail;
+            if (p2 == null) {
+                detail = "Pos1: " + p1.toShortString() + "  (Press C for Pos2)";
+            } else {
+                int w = Math.abs(p2.getX() - p1.getX()) + 1;
+                int h = Math.abs(p2.getY() - p1.getY()) + 1;
+                int l = Math.abs(p2.getZ() - p1.getZ()) + 1;
+                detail = p1.toShortString() + " -> " + p2.toShortString() + " (" + w + "x" + h + "x" + l + ")";
+            }
+            int boxW = Math.max(font.width(title), font.width(detail)) + 16;
+            int x = screenWidth - boxW - 8;
+            int y = 8;
+            graphics.fill(x, y, x + boxW, y + 28, 0xCC0F1F18);
+            graphics.outline(x, y, boxW, 28, 0xFF4ADE80);
+            graphics.text(font, title, x + 8, y + 4, 0xFF86EFAC, true);
+            graphics.text(font, detail, x + 8, y + 15, 0xFFE2E8F0, true);
+        }
+
+        // Action feedback toast banner
+        store.activeFeedback().ifPresent(feedback -> {
+            int textW = font.width(feedback.message());
+            int boxW = textW + 20;
+            int x = (screenWidth - boxW) / 2;
+            int y = state.isPreviewActive() ? screenHeight - 122 : screenHeight - 68;
+            int bg = feedback.success() ? 0xDD0F2A1E : 0xDD2E1216;
+            int border = feedback.success() ? 0xFF34D399 : 0xFFF87171;
+            int textColor = feedback.success() ? 0xFFA7F3D0 : 0xFFFECACA;
+            graphics.fill(x, y, x + boxW, y + 18, bg);
+            graphics.outline(x, y, boxW, 18, border);
+            graphics.centeredText(font, feedback.message(), x + boxW / 2, y + 5, textColor);
+        });
+    }
+}

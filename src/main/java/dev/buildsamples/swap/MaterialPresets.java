@@ -24,6 +24,31 @@ public final class MaterialPresets {
         return NAMES;
     }
 
+    public static List<String> woodFamilies() {
+        return List.copyOf(WOOD.keySet());
+    }
+
+    public static List<String> stoneFamilies() {
+        return List.copyOf(STONE.keySet());
+    }
+
+    public static Optional<String> woodFamilyOf(Block block) {
+        return familyOf(WOOD, block);
+    }
+
+    public static Optional<String> stoneFamilyOf(Block block) {
+        return familyOf(STONE, block);
+    }
+
+    private static Optional<String> familyOf(Map<String, Map<String, Block>> families, Block block) {
+        for (var entry : families.entrySet()) {
+            if (entry.getValue().containsValue(block)) {
+                return Optional.of(entry.getKey());
+            }
+        }
+        return Optional.empty();
+    }
+
     public static Optional<Replacement> find(String name) {
         String[] pair = name.split("_to_", -1);
         if (pair.length != 2 || pair[0].equals(pair[1])) {
