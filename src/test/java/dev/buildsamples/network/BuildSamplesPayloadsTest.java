@@ -7,14 +7,23 @@ import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
+import dev.buildsamples.placement.RepeatPlacement;
+import dev.buildsamples.placement.SampleTransform;
+import dev.buildsamples.placement.ScatterPlacement;
 import io.netty.buffer.Unpooled;
 import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import org.junit.jupiter.api.Test;
 
 class BuildSamplesPayloadsTest {
@@ -31,6 +40,20 @@ class BuildSamplesPayloadsTest {
         check(CustomSampleIdsPayload.STREAM_CODEC, new CustomSampleIdsPayload(List.of(id, renamed)));
         check(RenameSamplePayload.STREAM_CODEC, new RenameSamplePayload(id, renamed));
         check(DeleteSamplePayload.STREAM_CODEC, new DeleteSamplePayload(id));
+    }
+
+    @Test
+    void batchPayloadsRoundTripWithSettingsAndSignedHeights() {
+        var id = Identifier.parse("custom:hedge");
+        var origin = new BlockPos(-15, -27, 100);
+        var transform = new SampleTransform(Rotation.COUNTERCLOCKWISE_90, Mirror.LEFT_RIGHT);
+        check(RepeatPlacePayload.STREAM_CODEC, new RepeatPlacePayload(id, origin, transform,
+                new RepeatPlacement.Settings(Direction.WEST, 11, 5, 0, 12), List.of("theme_forest_village")));
+        check(ScatterPlacePayload.STREAM_CODEC, new ScatterPlacePayload(List.of(id, Identifier.parse("custom:tree")),
+                origin, new ScatterPlacement.Settings(40, 3, 8, true, true, true, Long.MIN_VALUE),
+                List.of(-15, -23, 11), List.of()));
+        check(ScatterPlacePayload.STREAM_CODEC, new ScatterPlacePayload(List.of(), origin,
+                new ScatterPlacement.Settings(1, 1, 0, false, false, false, 0), List.of(), List.of()));
     }
 
     private static <T> void check(StreamCodec<RegistryFriendlyByteBuf, T> codec, T expected) {
