@@ -109,13 +109,24 @@ class HouseComposerTest {
         var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
         var donor = Identifier.parse("build_samples:projecting_bay_window");
         var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_east", donor))), byId::get);
-        var windows = mixed.cells().stream().filter(cell -> cell.part().equals("window_east"))
+        var windows = mixed.cells().stream()
                 .collect(Collectors.toMap(Cell::offset, Cell::state));
         for (int z : List.of(3, 7)) {
             for (int y : List.of(2, 3)) {
-                var frame = windows.get(new BlockPos(11, y, z));
-                assertTrue(frame != null && frame.is(Blocks.STRIPPED_SPRUCE_LOG), "Missing frame at the wall plane");
-                assertTrue(windows.containsKey(new BlockPos(12, y, z)), "Missing support between wall and glazing");
+                var opening = windows.get(new BlockPos(11, y, z));
+                assertTrue(opening == null || opening.isAir() || opening.is(Blocks.GLASS_PANE),
+                        "Frame blocks the wall-plane opening");
+                var interior = windows.get(new BlockPos(12, y, z));
+                assertTrue(interior == null || interior.isAir() || interior.is(Blocks.GLASS_PANE),
+                        "Frame blocks the view behind the projecting glazing");
+                for (int side : List.of(z - 1, z + 1)) {
+                    var frame = windows.get(new BlockPos(13, y, side));
+                    assertTrue(frame != null && frame.is(Blocks.STRIPPED_SPRUCE_LOG),
+                            "Missing projecting side frame");
+                    var joint = windows.get(new BlockPos(12, y, side));
+                    assertTrue(joint != null && joint.is(Blocks.GLASS_PANE),
+                            "Missing side return between wall and front frame");
+                }
                 var glass = windows.get(new BlockPos(13, y, z));
                 assertTrue(glass != null && glass.is(Blocks.GLASS_PANE), "Missing projecting glazing");
             }
