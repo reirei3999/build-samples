@@ -2,6 +2,7 @@ package dev.buildsamples.client;
 
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.client.ui.SampleBrowserScreen;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
@@ -27,6 +28,11 @@ import net.minecraft.world.level.block.Rotation;
 
 public final class ClientNetworkHandler {
     private ClientNetworkHandler() {}
+
+    public static boolean isAwaitingSampleSync() {
+        return ClientPlayNetworking.canSend(RequestSyncPayload.TYPE)
+                && !ClientSampleStore.get().hasReceivedServerSamples();
+    }
 
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(SyncSamplesPayload.TYPE, (payload, context) ->
@@ -65,6 +71,9 @@ public final class ClientNetworkHandler {
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
                 client.execute(() -> {
+                    if (client.gui.screen() instanceof SampleBrowserScreen browser) {
+                        browser.saveViewStateOnExit();
+                    }
                     ClientSampleStore.get().resetToBuiltIns();
                     GhostPreviewState.get().cancelPreview();
                     GhostPreviewState.get().selectSample(null, false);
