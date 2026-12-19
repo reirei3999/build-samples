@@ -1,0 +1,58 @@
+[
+  {
+    "id": "build_samples:stone_wall",
+    "category": "wall",
+    "cells": [
+      {"offset": [0, 0, 0], "state": "minecraft:stone_bricks", "role": "wall"},
+      {"offset": [1, 0, 0], "state": "minecraft:stone_bricks", "role": "wall"},
+      {"offset": [2, 0, 0], "state": "minecraft:stone_bricks", "role": "wall"},
+      {"offset": [0, 1, 0], "state": "minecraft:stone_bricks", "role": "wall"},
+      {"offset": [1, 1, 0], "state": "minecraft:stone_bricks", "role": "wall"},
+      {"offset": [2, 1, 0], "state": "minecraft:stone_bricks", "role": "wall"}
+    ]
+  },
+  {
+    "id": "build_samples:framed_window",
+    "category": "window",
+    "cells": [
+      {"offset": [0, 0, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [1, 0, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [2, 0, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [0, 1, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [1, 1, 0], "state": "minecraft:glass", "role": "window"},
+      {"offset": [2, 1, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [0, 2, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [1, 2, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [2, 2, 0], "state": "minecraft:oak_planks", "role": "wall"}
+    ]
+  },
+  {
+    "id": "build_samples:roof_edge",
+    "category": "roof",
+    "cells": [
+      {"offset": [0, 0, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [1, 0, 0], "state": "minecraft:oak_planks", "role": "wall"},
+      {"offset": [0, 1, 0], "state": "minecraft:oak_stairs", "role": "roof"},
+      {"offset": [1, 1, 0], "state": "minecraft:oak_stairs", "role": "roof"}
+    ]
+  },
+  {
+    "id": "build_samples:parquet_floor",
+    "category": "floor",
+    "cells": [
+      {"offset": [0, 0, 0], "state": "minecraft:oak_planks", "role": "floor"},
+      {"offset": [1, 0, 0], "state": "minecraft:dark_oak_planks", "role": "floor"},
+      {"offset": [0, 0, 1], "state": "minecraft:dark_oak_planks", "role": "floor"},
+      {"offset": [1, 0, 1], "state": "minecraft:oak_planks", "role": "floor"}
+    ]
+  },
+  {
+    "id": "build_samples:marker_pillar",
+    "category": "other",
+    "cells": [
+      {"offset": [0, 0, 0], "state": "minecraft:polished_andesite", "role": "base"},
+      {"offset": [0, 1, 0], "state": "minecraft:andesite_wall", "role": "post"},
+      {"offset": [0, 2, 0], "state": "minecraft:glowstone", "role": "light"}
+    ]
+  }
+]

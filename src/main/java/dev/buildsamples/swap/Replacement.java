@@ -1,0 +1,44 @@
+package dev.buildsamples.swap;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+
+@FunctionalInterface
+public interface Replacement {
+    Optional<BlockState> replace(BlockState state, String role);
+
+    static Replacement block(Block from, Block to) {
+        return (state, role) -> state.getBlock() == from
+                ? Optional.of(to.withPropertiesOf(state)) : Optional.empty();
+    }
+
+    static Replacement tag(TagKey<Block> from, Block to) {
+        return (state, role) -> state.getBlock().builtInRegistryHolder().is(from)
+                ? Optional.of(to.withPropertiesOf(state)) : Optional.empty();
+    }
+
+    static Replacement role(String name, Block to) {
+        return (state, role) -> name.equals(role)
+                ? Optional.of(to.withPropertiesOf(state)) : Optional.empty();
+    }
+
+    static Replacement palette(Map<Block, Block> blocks) {
+        var palette = Map.copyOf(blocks);
+        return (state, role) -> Optional.ofNullable(palette.get(state.getBlock()))
+                .map(target -> target.withPropertiesOf(state));
+    }
+
+    static BlockState apply(List<Replacement> rules, BlockState state, String role) {
+        for (Replacement rule : rules) {
+            var replacement = rule.replace(state, role);
+            if (replacement.isPresent()) {
+                return replacement.get();
+            }
+        }
+        return state;
+    }
+}
