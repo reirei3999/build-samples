@@ -41,17 +41,7 @@ public final class BuildEdits {
                                      List<Replacement> rules) {
         var config = BuildSamples.config();
         config.checkDimension(level.dimension().identifier());
-        sample.validate().getOrThrow(IllegalArgumentException::new);
-        var min = new BlockPos.MutableBlockPos();
-        var max = new BlockPos.MutableBlockPos();
-        min.set(sample.cells().getFirst().offset());
-        max.set(min);
-        for (var cell : sample.cells()) {
-            var pos = cell.offset();
-            min.set(Math.min(min.getX(), pos.getX()), Math.min(min.getY(), pos.getY()), Math.min(min.getZ(), pos.getZ()));
-            max.set(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()), Math.max(max.getZ(), pos.getZ()));
-        }
-        ServerBuildConfig.checkVolume(min, max, config.maxBlockVolume(), "Sample volume");
+        BatchPlacement.volume(sample, config.maxBlockVolume());
         Region.checkBounds(level, origin);
         var targets = new ArrayList<Target>();
         for (var cell : sample.cells()) {
@@ -63,7 +53,50 @@ public final class BuildEdits {
             var state = transform.state(Replacement.apply(rules, cell.state(), cell.role()));
             targets.add(new Target(pos, state));
         }
-        return new Plan(level, Optional.of(sample.id()), targets);
+        return new Plan(level, Optional.of(sample.id()), targets, false);
+    }
+
+    public static Plan planRepeat(ServerLevel level, BuildingSample sample, BlockPos origin, SampleTransform transform,
+                                  RepeatPlacement.Settings settings, List<Replacement> rules) {
+        BuildSamples.config().checkDimension(level.dimension().identifier());
+        Region.checkBounds(level, origin);
+        return planBatch(level, RepeatPlacement.plan(sample, origin, transform, settings), ignored -> rules);
+    }
+
+    public static Plan planScatter(ServerLevel level, List<BuildingSample> candidates, BlockPos center,
+                                   ScatterPlacement.Settings settings, Function<BuildingSample, List<Replacement>> rules,
+                                   List<Integer> previewHeights) {
+        BuildSamples.config().checkDimension(level.dimension().identifier());
+        Region.checkBounds(level, center);
+        var instances = ScatterPlacement.plan(candidates, center, settings, pos -> GroundSurface.find(level, pos));
+        if (!previewHeights.isEmpty() && !previewHeights.equals(
+                instances.stream().map(instance -> instance.origin().getY()).toList())) {
+            throw new IllegalArgumentException("Scatter terrain changed since the preview; retry placement");
+        }
+        return planBatch(level, instances, rules);
+    }
+
+    private static Plan planBatch(ServerLevel level, List<PlacementInstance> instances,
+                                  Function<BuildingSample, List<Replacement>> rules) {
+        for (var instance : instances) {
+            checkBatchPosition(level, instance.origin());
+        }
+        var layout = BatchPlacement.layout(instances, BuildSamples.config().maxBlockVolume(), rules);
+        var targets = new ArrayList<Target>(layout.blocks().size());
+        for (var entry : layout.blocks().entrySet()) {
+            checkBatchPosition(level, entry.getKey());
+            targets.add(new Target(entry.getKey(), entry.getValue()));
+        }
+        var id = instances.getFirst().sample().id();
+        boolean singleSample = instances.stream().allMatch(instance -> instance.sample().id().equals(id));
+        return new Plan(level, singleSample ? Optional.of(id) : Optional.empty(), targets, false);
+    }
+
+    private static void checkBatchPosition(ServerLevel level, BlockPos pos) {
+        Region.checkBounds(level, pos);
+        if (!Region.isLoaded(level, pos)) {
+            throw new IllegalArgumentException("The entire placement must be in loaded chunks");
+        }
     }
 
     public static Edit swap(ServerLevel level, BlockPos from, BlockPos to, List<Replacement> rules,
@@ -84,7 +117,7 @@ public final class BuildEdits {
             throw new IllegalArgumentException("Swap including linked halves exceeds " + limit + " blocks");
         }
         return new Plan(level, Optional.empty(),
-                targets.entrySet().stream().map(entry -> new Target(entry.getKey(), entry.getValue())).toList());
+                targets.entrySet().stream().map(entry -> new Target(entry.getKey(), entry.getValue())).toList(), true);
     }
 
     public static Edit applyStates(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
@@ -107,7 +140,7 @@ public final class BuildEdits {
             targets.add(new Target(pos, entry.getValue()));
         }
         checkExpectedStates(expected, level::getBlockState);
-        return apply(level, sampleId, actor, targets);
+        return apply(level, sampleId, actor, targets, sampleId.isEmpty());
     }
 
     public static void checkExpectedStates(Map<BlockPos, BlockState> expected, Function<BlockPos, BlockState> stateAt) {
@@ -166,7 +199,7 @@ public final class BuildEdits {
     }
 
     private static Edit apply(ServerLevel level, Optional<Identifier> sampleId, Optional<UUID> actor,
-                              List<Target> targets) {
+                              List<Target> targets, boolean preserveBlockEntityData) {
         var server = level.getServer();
         var player = actor.map(server.getPlayerList()::getPlayer).orElse(null);
         if (player != null) {
@@ -183,7 +216,7 @@ public final class BuildEdits {
             BlockState state = target.state();
             BlockState oldState = level.getBlockState(pos);
             if (oldState != state) {
-                var data = sampleId.isEmpty() && oldState.hasBlockEntity() && oldState.getBlock() != state.getBlock()
+                var data = preserveBlockEntityData && oldState.hasBlockEntity() && oldState.getBlock() != state.getBlock()
                         ? BlockEntityData.capture(level.getBlockEntity(pos), state, level.registryAccess())
                         : Optional.<BlockEntityData>empty();
                 int flags = BATCH_WRITE_FLAGS;
@@ -253,12 +286,15 @@ public final class BuildEdits {
         private final Optional<Identifier> sampleId;
         private final List<Target> targets;
         private final List<BlockState> before;
+        private final boolean preserveBlockEntityData;
 
-        private Plan(ServerLevel level, Optional<Identifier> sampleId, List<Target> targets) {
+        private Plan(ServerLevel level, Optional<Identifier> sampleId, List<Target> targets,
+                     boolean preserveBlockEntityData) {
             this.level = level;
             this.sampleId = sampleId;
             this.targets = List.copyOf(targets);
             this.before = targets.stream().map(target -> level.getBlockState(target.pos())).toList();
+            this.preserveBlockEntityData = preserveBlockEntityData;
         }
 
         public int overwriteCount() {
@@ -283,7 +319,7 @@ public final class BuildEdits {
                     throw new IllegalArgumentException("The edit targets changed or unloaded; retry the edit");
                 }
             }
-            return BuildEdits.apply(level, sampleId, actor, targets);
+            return BuildEdits.apply(level, sampleId, actor, targets, preserveBlockEntityData);
         }
     }
 

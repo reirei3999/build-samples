@@ -12,8 +12,10 @@ import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.BuildEdits;
@@ -30,6 +32,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -59,6 +62,10 @@ public final class ServerNetworkHandler {
 
         ServerPlayNetworking.registerGlobalReceiver(PlaceSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handlePlace(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(RepeatPlacePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleRepeat(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(ScatterPlacePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleScatter(context.player(), payload)));
 
         ServerPlayNetworking.registerGlobalReceiver(CaptureSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleCapture(context.player(), payload)));
@@ -139,19 +146,57 @@ public final class ServerNetworkHandler {
     private static void handlePlace(ServerPlayer player, PlaceSamplePayload payload) {
         try {
             BuildSamples.config().checkPermission(player.createCommandSourceStack());
-            var server = player.level().getServer();
-            BuildingSample sample = BuildSamples.registry().find(server, payload.sampleId())
-                    .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + payload.sampleId()));
+            BuildingSample sample = findSample(player, payload.sampleId());
             var rules = ReplacementParser.parse(payload.rules(), sample, player.level().registryAccess());
             var transform = new SampleTransform(payload.rotation(), payload.mirror());
             var plan = BuildEdits.planPlacement(player.level(), sample, payload.origin(), transform, rules);
-            String label = "Place " + sample.id();
-            var edit = BuildSamples.confirmations().apply(player.level(), Optional.of(player.getUUID()), plan, label);
-            BuildSamples.history(server).record(player.getUUID(), player.level().dimension(), edit, label);
-            sendFeedback(player, true, "Placed " + sample.id().getPath() + " (" + edit.changes().size() + " blocks)");
+            applyPlacement(player, plan, "Place " + sample.id(), "Placed " + sample.id().getPath());
         } catch (IllegalArgumentException e) {
             sendFeedback(player, false, e.getMessage());
         }
+    }
+
+    private static void handleRepeat(ServerPlayer player, RepeatPlacePayload payload) {
+        try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
+            var sample = findSample(player, payload.sampleId());
+            var rules = ReplacementParser.parse(payload.rules(), sample, player.level().registryAccess());
+            var settings = payload.settings();
+            var plan = BuildEdits.planRepeat(player.level(), sample, payload.origin(), payload.transform(), settings, rules);
+            String label = (settings.countZ() == 1 ? "Line " : "Plane ") + sample.id();
+            applyPlacement(player, plan, label, "Placed " + label);
+        } catch (IllegalArgumentException e) {
+            sendFeedback(player, false, e.getMessage());
+        }
+    }
+
+    private static void handleScatter(ServerPlayer player, ScatterPlacePayload payload) {
+        try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
+            var settings = payload.settings();
+            if (settings.groundSnap() && payload.previewHeights().size() != settings.count()) {
+                throw new IllegalArgumentException("Missing scatter terrain preview; retry placement");
+            }
+            var candidates = payload.sampleIds().stream().distinct().map(id -> findSample(player, id)).toList();
+            var plan = BuildEdits.planScatter(player.level(), candidates, payload.center(), settings,
+                    sample -> ReplacementParser.parseForScatter(payload.rules(), sample, player.level().registryAccess()),
+                    payload.previewHeights());
+            applyPlacement(player, plan, "Scatter", "Scattered " + settings.count() + " samples");
+        } catch (IllegalArgumentException e) {
+            sendFeedback(player, false, e.getMessage());
+        }
+    }
+
+    private static BuildingSample findSample(ServerPlayer player, Identifier id) {
+        return BuildSamples.registry().find(player.level().getServer(), id)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + id));
+    }
+
+    private static void applyPlacement(ServerPlayer player, BuildEdits.Plan plan, String label, String message) {
+        var level = player.level();
+        var edit = BuildSamples.confirmations().apply(level, Optional.of(player.getUUID()), plan, label);
+        BuildSamples.history(level.getServer()).record(player.getUUID(), level.dimension(), edit, label);
+        sendFeedback(player, true, message + " (" + edit.changes().size() + " blocks)");
     }
 
     private static void handleCapture(ServerPlayer player, CaptureSamplePayload payload) {

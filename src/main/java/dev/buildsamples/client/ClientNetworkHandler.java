@@ -19,6 +19,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Mirror;
@@ -32,6 +33,7 @@ public final class ClientNetworkHandler {
                 context.client().execute(() -> {
                     ClientSampleStore.get().updateFromServer(payload.samples(), payload.undoCount(), payload.redoCount());
                     var state = GhostPreviewState.get();
+                    state.refreshScatterCandidates(payload.samples());
                     if (state.selectedSample() != null) {
                         var store = ClientSampleStore.get();
                         store.find(state.selectedSample().id()).ifPresentOrElse(
@@ -68,6 +70,15 @@ public final class ClientNetworkHandler {
                     GhostPreviewState.get().selectSample(null, false);
                     GhostPreviewState.get().clearCaptureSelection();
                 }));
+    }
+
+    public static void sendBatchPlacement(CustomPacketPayload payload) {
+        if (ClientPlayNetworking.canSend(payload.type())) {
+            ClientPlayNetworking.send(payload);
+        } else {
+            ClientSampleStore.get().showClientNotice(false, Component
+                    .translatable("screen.build_samples.batch.unsupported").getString());
+        }
     }
 
     public static void sendPlace(BuildingSample sample, BlockPos origin, Rotation rotation, Mirror mirror,

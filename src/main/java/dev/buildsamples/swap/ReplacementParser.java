@@ -48,6 +48,16 @@ public final class ReplacementParser {
         return List.copyOf(rules);
     }
 
+    public static List<Replacement> parseForScatter(List<String> tokens, BuildingSample sample,
+                                                    HolderLookup.Provider registries) {
+        var applicable = tokens.stream().filter(token -> {
+            int equals = token.indexOf('=');
+            return !token.startsWith("@") || equals <= 1
+                    || sample.cells().stream().anyMatch(cell -> cell.role().equals(token.substring(1, equals)));
+        }).toList();
+        return parse(applicable, sample, registries);
+    }
+
     private static Replacement parseReplacement(HolderLookup.Provider registries, BuildingSample sample,
                                                 String from, String to) {
         if (from.startsWith("@")) {

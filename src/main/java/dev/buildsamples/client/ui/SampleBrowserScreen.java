@@ -445,7 +445,7 @@ public final class SampleBrowserScreen extends Screen {
 
     private void addSelectionToolbar(int x, int y, int toolbarW, int toolbarH) {
         var store = ClientSampleStore.get();
-        int buttonW = (toolbarW - 4) / 2;
+        int buttonW = (toolbarW - 8) / 3;
         boolean pinned = inspectedSample != null && store.isFavorite(inspectedSample.id());
         addRenderableWidget(Button.builder(Component.translatable(pinned
                 ? "screen.build_samples.favorites.unpin" : "screen.build_samples.favorites.pin"), btn -> {
@@ -455,7 +455,11 @@ public final class SampleBrowserScreen extends Screen {
         manageButton = addRenderableWidget(Button.builder(
                 Component.translatable("screen.build_samples.library.manage"), btn ->
                         minecraft.gui.setScreen(new SampleLibraryScreen(this, inspectedSample.id())))
-                .bounds(x + buttonW + 4, y, toolbarW - buttonW - 4, toolbarH).build());
+                .bounds(x + buttonW + 4, y, buttonW, toolbarH).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.batch.open"), btn ->
+                minecraft.gui.setScreen(new BatchPlacementScreen(this, selectedCategory, searchQuery)))
+                .bounds(x + 2 * (buttonW + 4), y, toolbarW - 2 * (buttonW + 4), toolbarH).build())
+                .active = inspectedSample != null;
         updateManageButton();
     }
 
@@ -537,7 +541,7 @@ public final class SampleBrowserScreen extends Screen {
     private void startPreviewAndClose() {
         var state = GhostPreviewState.get();
         if (state.selectedSample() != null) {
-            state.setPreviewActive(true);
+            state.startSingle();
             onClose();
         }
     }
