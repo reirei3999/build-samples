@@ -136,7 +136,10 @@ public final class MaterialPresets {
         add(families.get("sandstone"), "chiseled", "chiseled_sandstone");
         add(families.get("red_sandstone"), "chiseled", "chiseled_red_sandstone");
         add(families.get("polished_blackstone"), "chiseled", "chiseled_polished_blackstone");
+        add(families.get("deepslate_brick"), "cracked", "cracked_deepslate_bricks");
+        add(families.get("deepslate_tile"), "cracked", "cracked_deepslate_tiles");
         add(families.get("polished_blackstone_brick"), "cracked", "cracked_polished_blackstone_bricks");
+        add(families.get("nether_brick"), "cracked", "cracked_nether_bricks");
         add(families.get("quartz"), "chiseled", "chiseled_quartz_block");
         add(families.get("quartz"), "brick", "quartz_bricks");
         add(families.get("quartz"), "pillar", "quartz_pillar");

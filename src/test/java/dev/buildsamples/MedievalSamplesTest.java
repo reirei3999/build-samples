@@ -13,6 +13,7 @@ import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.SharedConstants;
@@ -101,6 +102,25 @@ class MedievalSamplesTest {
         assertTrue(bluePane.getValue(BlockStateProperties.NORTH));
         assertSame(Blocks.STAINED_GLASS_PANE.yellow(), theme.replace(clearPane, "window").orElseThrow().getBlock());
         assertTrue(MaterialPresets.find("clear_glass_to_dark_oak").isEmpty());
+    }
+
+    @Test
+    void crackedMasonrySurvivesFamilySwapsAndThemesWhenTheTargetHasAVariant() {
+        var crackedStone = Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
+        var variants = Map.of(
+                "deepslate_brick", Blocks.CRACKED_DEEPSLATE_BRICKS,
+                "deepslate_tile", Blocks.CRACKED_DEEPSLATE_TILES,
+                "polished_blackstone_brick", Blocks.CRACKED_POLISHED_BLACKSTONE_BRICKS,
+                "nether_brick", Blocks.CRACKED_NETHER_BRICKS);
+        variants.forEach((name, block) -> {
+            var forward = MaterialPresets.find("stone_brick_to_" + name).orElseThrow();
+            var reverse = MaterialPresets.find(name + "_to_stone_brick").orElseThrow();
+            assertSame(block, forward.replace(crackedStone, "").orElseThrow().getBlock());
+            assertSame(crackedStone, reverse.replace(block.defaultBlockState(), "").orElseThrow());
+        });
+        var darkElf = MaterialPresets.find("theme_dark_elf_castle").orElseThrow();
+        assertSame(Blocks.CRACKED_DEEPSLATE_BRICKS, darkElf.replace(crackedStone, "floor").orElseThrow().getBlock());
+        assertSame(Blocks.CRACKED_DEEPSLATE_TILES, darkElf.replace(crackedStone, "roof").orElseThrow().getBlock());
     }
 
     @Test
