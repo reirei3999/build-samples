@@ -5,6 +5,7 @@ import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.history.EditHistory;
 import dev.buildsamples.importer.SchematicImporter;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ApplyPalettePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
@@ -19,6 +20,8 @@ import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.BuildEdits;
 import dev.buildsamples.placement.SampleCapture;
 import dev.buildsamples.placement.SampleTransform;
+import dev.buildsamples.swap.MaterialPalette;
+import dev.buildsamples.swap.MaterialPaletteStore;
 import dev.buildsamples.swap.ReplacementParser;
 import java.io.IOException;
 import java.util.HashMap;
@@ -36,6 +39,8 @@ import net.minecraft.server.level.ServerPlayer;
 public final class ServerNetworkHandler {
     private static final long SYNC_REQUEST_COOLDOWN_MS = 2_000L;
     private static final Map<UUID, Long> LAST_SYNC_REQUEST_MS = new HashMap<>();
+    private static final Map<UUID, String> ACTIVE_PALETTES = new HashMap<>();
+    private static final Map<UUID, Long> PLACEMENT_SEEDS = new HashMap<>();
 
     private ServerNetworkHandler() {}
 
@@ -46,12 +51,16 @@ public final class ServerNetworkHandler {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
                 server.execute(() -> {
                     LAST_SYNC_REQUEST_MS.remove(handler.player.getUUID());
+                    ACTIVE_PALETTES.remove(handler.player.getUUID());
+                    PLACEMENT_SEEDS.remove(handler.player.getUUID());
                     BuildSamples.confirmations().clear(handler.player.getUUID());
                 }));
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             BuildSamples.confirmations().clearAll();
             LAST_SYNC_REQUEST_MS.clear();
+            ACTIVE_PALETTES.clear();
+            PLACEMENT_SEEDS.clear();
         });
 
         ServerPlayNetworking.registerGlobalReceiver(RequestSyncPayload.TYPE, (payload, context) ->
@@ -134,6 +143,29 @@ public final class ServerNetworkHandler {
         var history = BuildSamples.history(player.level().getServer());
         ServerPlayNetworking.send(player, new ActionFeedbackPayload(
                 success, message, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
+    }
+
+    public static Optional<String> activePalette(UUID playerId) {
+        return playerId == null ? Optional.empty() : Optional.ofNullable(ACTIVE_PALETTES.get(playerId));
+    }
+
+    public static void setActivePalette(ServerPlayer player, MaterialPalette palette) {
+        if (palette == null) {
+            ACTIVE_PALETTES.remove(player.getUUID());
+        } else {
+            ACTIVE_PALETTES.put(player.getUUID(), palette.id());
+        }
+        if (ServerPlayNetworking.canSend(player, ApplyPalettePayload.TYPE)) {
+            String json = palette == null ? "" : MaterialPaletteStore.toJson(palette);
+            ServerPlayNetworking.send(player, new ApplyPalettePayload(json));
+        }
+    }
+
+    public static long nextPlacementSeed(UUID playerId) {
+        if (playerId == null) {
+            return 0L;
+        }
+        return PLACEMENT_SEEDS.merge(playerId, 1L, (prev, one) -> prev == Long.MAX_VALUE ? 1L : prev + one);
     }
 
     private static void handlePlace(ServerPlayer player, PlaceSamplePayload payload) {

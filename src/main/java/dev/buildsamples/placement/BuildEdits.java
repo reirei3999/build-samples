@@ -60,7 +60,7 @@ public final class BuildEdits {
             if (!Region.isLoaded(level, pos)) {
                 throw new IllegalArgumentException("The entire sample must be in loaded chunks");
             }
-            var state = transform.state(Replacement.apply(rules, cell.state(), cell.role()));
+            var state = transform.state(Replacement.apply(rules, cell.state(), cell.role(), pos, 0L));
             targets.add(new Target(pos, state));
         }
         return new Plan(level, Optional.of(sample.id()), targets);
@@ -124,7 +124,7 @@ public final class BuildEdits {
         var targets = new LinkedHashMap<BlockPos, BlockState>();
         for (BlockPos pos : selection) {
             var state = stateAt.apply(pos);
-            var replacement = Replacement.apply(rules, state, "");
+            var replacement = Replacement.apply(rules, state, "", pos, 0L);
             if (replacement != state) {
                 targets.put(pos.immutable(), replacement);
             }

@@ -28,10 +28,14 @@ import dev.buildsamples.placement.BuildEdits;
 import dev.buildsamples.placement.SampleCapture;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.MaterialPalette;
+import dev.buildsamples.swap.MaterialPaletteStore;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
+import dev.buildsamples.swap.VariationSeedMode;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -100,7 +104,33 @@ public final class SampleCommands {
                 .then(literal("undo")
                         .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), false))))
                 .then(literal("redo")
-                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), true)))));
+                        .executes(ctx -> run(ctx, () -> historyAction(ctx.getSource(), true))))
+                .then(literal("palette")
+                        .executes(ctx -> run(ctx, () -> listPalettes(ctx.getSource())))
+                        .then(literal("list")
+                                .executes(ctx -> run(ctx, () -> listPalettes(ctx.getSource()))))
+                        .then(literal("show")
+                                .then(paletteName("name")
+                                        .executes(ctx -> run(ctx, () -> showPalette(ctx.getSource(), getString(ctx, "name"))))))
+                        .then(literal("save")
+                                .then(argument("name", word())
+                                        .then(argument("spec", greedyString())
+                                                .suggests(SampleCommands::suggestPaletteSpec)
+                                                .executes(ctx -> run(ctx, () -> savePalette(
+                                                        ctx.getSource(), getString(ctx, "name"), getString(ctx, "spec")))))))
+                        .then(literal("rename")
+                                .then(paletteName("old_name")
+                                        .then(argument("new_name", word())
+                                                .executes(ctx -> run(ctx, () -> renamePalette(
+                                                        ctx.getSource(), getString(ctx, "old_name"), getString(ctx, "new_name")))))))
+                        .then(literal("delete")
+                                .then(paletteName("name")
+                                        .executes(ctx -> run(ctx, () -> deletePalette(ctx.getSource(), getString(ctx, "name"))))))
+                        .then(literal("apply")
+                                .then(paletteName("name")
+                                        .executes(ctx -> run(ctx, () -> applyPalette(ctx.getSource(), getString(ctx, "name"))))))
+                        .then(literal("clear")
+                                .executes(ctx -> run(ctx, () -> clearPalette(ctx.getSource()))))));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, Identifier> placeArguments(SampleRegistry registry) {
@@ -128,6 +158,27 @@ public final class SampleCommands {
                 Arrays.stream(Category.values()).map(Category::getSerializedName), builder));
     }
 
+    private static RequiredArgumentBuilder<CommandSourceStack, String> paletteName(String argName) {
+        return argument(argName, word()).suggests((ctx, builder) -> {
+            try {
+                var names = MaterialPaletteStore.defaultStore().list().stream().map(MaterialPalette::id);
+                return SharedSuggestionProvider.suggest(names, builder);
+            } catch (IOException ignored) {
+                return builder.buildFuture();
+            }
+        });
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestPaletteSpec(
+            CommandContext<CommandSourceStack> ctx, SuggestionsBuilder builder) {
+        String remaining = builder.getRemaining();
+        int start = builder.getStart() + remaining.lastIndexOf(' ') + 1;
+        var offset = builder.createOffset(start);
+        return SharedSuggestionProvider.suggest(List.of(
+                "wall=", "roof=", "frame=", "trim=", "floor=", "glass=", "foliage=",
+                "wood=", "stone=", "theme=", "weathering=", "seed="), offset);
+    }
+
     private static RequiredArgumentBuilder<CommandSourceStack, String> rules(SampleRegistry registry) {
         return argument("rules", greedyString()).suggests((ctx, builder) -> {
             String remaining = builder.getRemaining();
@@ -135,8 +186,11 @@ public final class SampleCommands {
             var offset = builder.createOffset(start);
             String token = offset.getRemaining();
             if (registry == null) {
+                var swapSuggestions = Stream.concat(
+                        MaterialPresets.swapNames().stream(),
+                        Stream.concat(MaterialPresets.weatheringNames().stream(), Stream.of("seed=random", "seed=world")));
                 return token.isEmpty() ? offset.buildFuture()
-                        : SharedSuggestionProvider.suggest(MaterialPresets.swapNames(), offset);
+                        : SharedSuggestionProvider.suggest(swapSuggestions, offset);
             }
             var roles = registry.find(ctx.getSource().getServer(), getId(ctx, "sample")).stream()
                     .flatMap(sample -> sample.cells().stream()).map(BuildingSample.Cell::role)
@@ -152,9 +206,21 @@ public final class SampleCommands {
                             ? MaterialPresets.themeNames() : MaterialPresets.names(), preset);
                 }
             }
-            var names = token.isEmpty() ? MaterialPresets.themeNames() : MaterialPresets.names();
-            return SharedSuggestionProvider.suggest(Stream.concat(names.stream(), roles.stream().map(role -> "@" + role + "=")),
-                    offset);
+            var paletteSuggestions = new ArrayList<String>();
+            try {
+                for (var palette : MaterialPaletteStore.defaultStore().list()) {
+                    paletteSuggestions.add("palette:" + palette.id());
+                }
+            } catch (IOException ignored) {
+                // Ignore palette listing errors during tab completion.
+            }
+            var baseNames = token.isEmpty()
+                    ? Stream.concat(MaterialPresets.themeNames().stream(), MaterialPresets.weatheringNames().stream())
+                    : MaterialPresets.names().stream();
+            var combined = Stream.concat(
+                    Stream.concat(baseNames, Stream.concat(paletteSuggestions.stream(), Stream.of("seed=random", "seed=world"))),
+                    roles.stream().map(role -> "@" + role + "="));
+            return SharedSuggestionProvider.suggest(combined, offset);
         });
     }
 
@@ -242,16 +308,126 @@ public final class SampleCommands {
         Identifier id = getId(ctx, "sample");
         BuildingSample sample = registry.find(source.getServer(), id)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown sample: " + id));
-        var rules = useRules
-                ? ReplacementParser.parse(getString(ctx, "rules"), sample, source.registryAccess())
-                : List.<Replacement>of();
+        var ruleTokens = new ArrayList<String>();
+        if (useRules) {
+            String raw = getString(ctx, "rules").strip();
+            if (!raw.isEmpty()) {
+                ruleTokens.addAll(List.of(raw.split("\\s+")));
+            }
+        }
+        Optional<UUID> playerId = actor(source);
+        boolean hasExplicitPalette = ruleTokens.stream().anyMatch(t -> t.startsWith("palette:"));
+        boolean hasExplicitSeed = ruleTokens.stream().anyMatch(t -> t.toLowerCase(Locale.ROOT).startsWith("seed="));
+        if (!hasExplicitPalette && playerId.isPresent()) {
+            var activeId = ServerNetworkHandler.activePalette(playerId.get());
+            if (activeId.isPresent()) {
+                try {
+                    var activePalette = MaterialPaletteStore.defaultStore().find(activeId.get());
+                    if (activePalette.isPresent()) {
+                        var palette = activePalette.get();
+                        Long seedOverride = (!hasExplicitSeed
+                                && palette.weathering().isEnabled()
+                                && palette.seedMode() == VariationSeedMode.PER_PLACEMENT)
+                                ? ServerNetworkHandler.nextPlacementSeed(playerId.get()) : null;
+                        ruleTokens.addAll(palette.toRuleTokens(sample, seedOverride));
+                    }
+                } catch (IOException e) {
+                    throw new IllegalArgumentException("Could not load active palette '" + activeId.get() + "'");
+                }
+            }
+        }
+        var rules = ruleTokens.isEmpty()
+                ? List.<Replacement>of()
+                : ReplacementParser.parse(ruleTokens, sample, source.registryAccess());
         var plan = BuildEdits.planPlacement(source.getLevel(), sample, getBlockPos(ctx, "origin"),
                 new SampleTransform(hasRotation ? rotation(ctx) : Rotation.NONE, hasMirror ? mirror(ctx) : Mirror.NONE),
                 rules);
         String label = "Place " + id;
-        var edit = BuildSamples.confirmations().apply(source.getLevel(), actor(source), plan, label);
+        var edit = BuildSamples.confirmations().apply(source.getLevel(), playerId, plan, label);
         recordHistory(source, edit, label);
         return reportChanges(source, "Placed " + id, edit.changes().size());
+    }
+
+    private static int listPalettes(CommandSourceStack source) throws IOException {
+        BuildSamples.config().checkPermission(source);
+        var palettes = MaterialPaletteStore.defaultStore().list();
+        Optional<String> active = actor(source).flatMap(ServerNetworkHandler::activePalette);
+        if (palettes.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("No saved material palettes in "
+                    + MaterialPaletteStore.defaultDirectory()), false);
+            return 0;
+        }
+        var entries = palettes.stream().map(p -> {
+            String marker = active.map(a -> a.equals(p.id()) ? " [active]" : "").orElse("");
+            return p.id() + marker + " (" + p.summary() + ")";
+        }).toList();
+        source.sendSuccess(() -> Component.literal("Material palettes (" + palettes.size() + "): "
+                + String.join("; ", entries)), false);
+        return palettes.size();
+    }
+
+    private static int showPalette(CommandSourceStack source, String name) throws IOException {
+        BuildSamples.config().checkPermission(source);
+        var palette = MaterialPaletteStore.defaultStore().find(name)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown palette: " + name));
+        source.sendSuccess(() -> Component.literal("Palette " + palette.id()
+                + " [" + palette.displayName() + "]: " + palette.summary()
+                + " (seedMode=" + palette.seedMode().serializedName() + ")"), false);
+        return 1;
+    }
+
+    private static int savePalette(CommandSourceStack source, String name, String spec) throws IOException {
+        BuildSamples.config().checkPermission(source);
+        var palette = MaterialPalette.parseSpec(name, spec);
+        MaterialPaletteStore.defaultStore().save(palette);
+        source.sendSuccess(() -> Component.literal("Saved palette '" + palette.id() + "': " + palette.summary()), false);
+        return 1;
+    }
+
+    private static int renamePalette(CommandSourceStack source, String oldName, String newName) throws IOException {
+        BuildSamples.config().checkPermission(source);
+        var renamed = MaterialPaletteStore.defaultStore().rename(oldName, newName, newName);
+        ServerPlayer player = source.getPlayer();
+        if (player != null && ServerNetworkHandler.activePalette(player.getUUID()).map(oldName::equals).orElse(false)) {
+            ServerNetworkHandler.setActivePalette(player, renamed);
+        }
+        source.sendSuccess(() -> Component.literal("Renamed palette '" + oldName + "' to '" + renamed.id() + "'"), false);
+        return 1;
+    }
+
+    private static int deletePalette(CommandSourceStack source, String name) throws IOException {
+        BuildSamples.config().checkPermission(source);
+        MaterialPaletteStore.defaultStore().delete(name);
+        ServerPlayer player = source.getPlayer();
+        if (player != null && ServerNetworkHandler.activePalette(player.getUUID()).map(name::equals).orElse(false)) {
+            ServerNetworkHandler.setActivePalette(player, null);
+        }
+        source.sendSuccess(() -> Component.literal("Deleted palette '" + name + "'"), false);
+        return 1;
+    }
+
+    private static int applyPalette(CommandSourceStack source, String name) throws IOException {
+        BuildSamples.config().checkPermission(source);
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            throw new IllegalArgumentException("Applying an active palette must be run by a player");
+        }
+        var palette = MaterialPaletteStore.defaultStore().find(name)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown palette: " + name));
+        ServerNetworkHandler.setActivePalette(player, palette);
+        source.sendSuccess(() -> Component.literal("Applied palette '" + palette.id() + "': " + palette.summary()), false);
+        return 1;
+    }
+
+    private static int clearPalette(CommandSourceStack source) {
+        BuildSamples.config().checkPermission(source);
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            throw new IllegalArgumentException("Clearing an active palette must be run by a player");
+        }
+        ServerNetworkHandler.setActivePalette(player, null);
+        source.sendSuccess(() -> Component.literal("Cleared active material palette"), false);
+        return 1;
     }
 
     private static int swap(CommandContext<CommandSourceStack> ctx) {

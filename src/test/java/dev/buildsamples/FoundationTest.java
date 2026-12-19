@@ -43,8 +43,11 @@ class FoundationTest {
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         SampleCommands.register(dispatcher, catalog);
         var root = dispatcher.getRoot().getChild("buildsamples");
-        assertEquals(List.of("capture", "confirm", "import", "list", "place", "presets", "redo", "swap", "undo"),
+        assertEquals(List.of("capture", "confirm", "import", "list", "palette", "place", "presets", "redo", "swap", "undo"),
                 root.getChildren().stream().map(node -> node.getName()).sorted().toList());
+        var palette = root.getChild("palette");
+        assertEquals(List.of("apply", "clear", "delete", "list", "rename", "save", "show"),
+                palette.getChildren().stream().map(node -> node.getName()).sorted().toList());
         var importer = root.getChild("import");
         var file = importer.getChild("file");
         var category = file.getChild("category");

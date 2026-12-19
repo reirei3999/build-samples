@@ -23,6 +23,7 @@ All keybindings are customizable under **Controls → Build Samples**:
 | `Up` / `Down` | Nudge locked preview Z `-1` / `+1` |
 | `H` | Cycle preview layer mode (All layers / Single Y-layer / Up to Y) |
 | `Page Up` / `Page Down` | Raise / lower the preview slice by one block |
+| `U` | Reroll per-placement variation / weathering seed |
 | `Alt + Scroll` | Adjust air-placement distance (`3`–`32` blocks) |
 | `X` | Exit ghost preview mode |
 | `Z` / `Y` | Undo / Redo your last build edit |
@@ -33,6 +34,8 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 - **Import:** As a game master, put a `.schem` or `.schematic` file in the server's `config/build_samples/schematics/` folder (your local config in single-player). Open **Browse → Import**, select a file, choose its category and sample name, and click **Import**.
 - **Manage:** Select a captured or imported sample and click **Manage** to rename it or confirm deletion. Changes are saved in the current world and synced to connected clients. Built-in samples cannot be changed.
 - **Favorites:** Select any sample and click **Pin** or **Unpin**. Use **Favorites** at the top of the browser to show only pinned samples. Pins are saved by sample ID in your client config and are not shared with the server.
+- **Palettes (街ごとの素材セット):** Open **Palettes** (`素材セット`) from the browser toolbar to save, edit, rename, delete, or one-click apply named material sets (`wall`, `roof`, `frame`, `trim`, `floor`, `glass`, `foliage`, theme, and weathering settings) persisted as shareable JSON files under `config/build_samples/palettes/`.
+- **Per-Placement Variation (置くたびに変化):** Cycle **Wear** (`風化`: `Off` / `Subtle` / `Cracked` / `Mossy` / `Weathered` / `Overgrown`) in the browser inspector or press `U` to reroll the seed. In `Per-Place` mode the seed advances automatically after each placement; in `World Pos` mode variation follows world coordinates deterministically.
 
 ## Commands
 
@@ -50,6 +53,9 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 | Swap materials in an existing inclusive region | `/buildsamples swap ~ ~ ~ ~8 ~4 ~8 stone_brick_to_deepslate_tile` |
 | Confirm a high-overwrite placement or swap | `/buildsamples confirm` |
 | Undo / Redo your last edit | `/buildsamples undo` / `/buildsamples redo` |
+| Save a town/floor material palette | `/buildsamples palette save floor1_town wall=stone_brick roof=deepslate frame=spruce weathering=mossy seed=per_placement` |
+| List, inspect, apply, rename, delete, or clear palettes | `/buildsamples palette list` / `show` / `apply` / `rename` / `delete` / `clear` |
+| Place with weathering or a saved palette | `/buildsamples place build_samples:roof_edge ~ ~ ~ with palette:floor1_town` or `weather_cracked seed=random` |
 
 - 70 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
 - World edits and captures are limited to loaded chunks inside the world border. Capture skips air and block entities, does not capture entities, and anchors the sample to the minimum corner. Captured wall/window/roof/floor cells get that category's role.

@@ -3,6 +3,7 @@ package dev.buildsamples.swap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import net.minecraft.core.BlockPos;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -10,6 +11,14 @@ import net.minecraft.world.level.block.state.BlockState;
 @FunctionalInterface
 public interface Replacement {
     Optional<BlockState> replace(BlockState state, String role);
+
+    default Optional<BlockState> replace(BlockState state, String role, BlockPos worldPos, long seed) {
+        return replace(state, role);
+    }
+
+    default boolean isPostPass() {
+        return false;
+    }
 
     static Replacement block(Block from, Block to) {
         return (state, role) -> state.getBlock() == from
@@ -36,12 +45,31 @@ public interface Replacement {
     }
 
     static BlockState apply(List<Replacement> rules, BlockState state, String role) {
+        return apply(rules, state, role, BlockPos.ZERO, 0L);
+    }
+
+    static BlockState apply(List<Replacement> rules, BlockState state, String role, BlockPos worldPos, long seed) {
+        BlockState current = state;
         for (Replacement rule : rules) {
-            var replacement = rule.replace(state, role);
+            if (rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(current, role, worldPos, seed);
             if (replacement.isPresent()) {
-                return replacement.get();
+                current = replacement.get();
+                break;
             }
         }
-        return state;
+        for (Replacement rule : rules) {
+            if (!rule.isPostPass()) {
+                continue;
+            }
+            var replacement = rule.replace(current, role, worldPos, seed);
+            if (replacement.isPresent()) {
+                current = replacement.get();
+                break;
+            }
+        }
+        return current;
     }
 }
