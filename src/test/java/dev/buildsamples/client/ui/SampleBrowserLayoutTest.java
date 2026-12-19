@@ -33,4 +33,12 @@ class SampleBrowserLayoutTest {
             assertTrue(layout.panelHeight() <= availableHeight);
         }
     }
+
+    @Test
+    void restoredScrollClampsToTheCurrentGridBounds() {
+        assertEquals(50, SampleBrowserScreen.clampScrollOffset(50, 12, 2, 100));
+        assertEquals(175, SampleBrowserScreen.clampScrollOffset(500, 12, 2, 100));
+        assertEquals(0, SampleBrowserScreen.clampScrollOffset(-10, 12, 2, 100));
+        assertEquals(0, SampleBrowserScreen.clampScrollOffset(50, 0, 2, 100));
+    }
 }
