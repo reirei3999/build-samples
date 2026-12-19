@@ -14,6 +14,7 @@ public final class MaterialOverrideConfig {
     private String woodTarget;
     private String stoneTarget;
     private final Map<String, String> roleTargets = new LinkedHashMap<>();
+    private final Map<String, String> mixes = new LinkedHashMap<>();
     private String customRules = "";
 
     public String themePreset() {
@@ -57,6 +58,19 @@ public final class MaterialOverrideConfig {
         }
     }
 
+    public String mix(String scope) {
+        return mixes.getOrDefault(scope, "");
+    }
+
+    public void setMix(String scope, String value) {
+        String normalized = normalize(value);
+        if (normalized == null) {
+            mixes.remove(scope);
+        } else {
+            mixes.put(scope, normalized);
+        }
+    }
+
     public String customRules() {
         return customRules;
     }
@@ -70,12 +84,13 @@ public final class MaterialOverrideConfig {
         woodTarget = null;
         stoneTarget = null;
         roleTargets.clear();
+        mixes.clear();
         customRules = "";
     }
 
     public boolean hasAnyOverrides() {
         return themePreset != null || woodTarget != null || stoneTarget != null
-                || !roleTargets.isEmpty() || !customRules.isEmpty();
+                || !roleTargets.isEmpty() || !mixes.isEmpty() || !customRules.isEmpty();
     }
 
     public List<String> buildRuleTokens(BuildingSample sample) {
@@ -84,12 +99,16 @@ public final class MaterialOverrideConfig {
         }
         var tokens = new ArrayList<String>();
         Set<String> sampleRoles = new LinkedHashSet<>();
+        Set<String> sampleParts = new LinkedHashSet<>();
         Set<String> allWoodFamilies = new LinkedHashSet<>();
         Set<String> allStoneFamilies = new LinkedHashSet<>();
         Map<String, Set<String>> roleWoodFamilies = new LinkedHashMap<>();
         Map<String, Set<String>> roleStoneFamilies = new LinkedHashMap<>();
 
         for (var cell : sample.cells()) {
+            if (!cell.part().isEmpty()) {
+                sampleParts.add("part/" + cell.part());
+            }
             String role = cell.role();
             if (role != null && !role.isEmpty()) {
                 sampleRoles.add(role);
@@ -109,7 +128,18 @@ public final class MaterialOverrideConfig {
             });
         }
 
-        // Role-specific overrides come first so roof/wall/floor/window can be swapped independently
+        for (String scope : sampleParts) {
+            if (mixes.containsKey(scope)) {
+                tokens.add("@" + scope + "=" + mixes.get(scope));
+            }
+        }
+        for (String scope : sampleRoles) {
+            if (mixes.containsKey(scope)) {
+                tokens.add("@" + scope + "=" + mixes.get(scope));
+            }
+        }
+
+        // Role-specific overrides before global defaults
         var woodSet = Set.copyOf(MaterialPresets.woodFamilies());
         var stoneSet = Set.copyOf(MaterialPresets.stoneFamilies());
         for (var entry : roleTargets.entrySet()) {
@@ -140,7 +170,8 @@ public final class MaterialOverrideConfig {
                 }
                 if (token.startsWith("@")) {
                     int eq = token.indexOf('=');
-                    if (eq > 1 && !sampleRoles.contains(token.substring(1, eq))) {
+                    if (eq > 1 && !sampleRoles.contains(token.substring(1, eq))
+                            && !sampleParts.contains(token.substring(1, eq))) {
                         continue;
                     }
                 }
@@ -185,6 +216,7 @@ public final class MaterialOverrideConfig {
             parts.add("Stone:" + stoneTarget);
         }
         roleTargets.forEach((role, target) -> parts.add("@" + role + ":" + target));
+        mixes.keySet().forEach(scope -> parts.add("@" + scope));
         if (!customRules.isEmpty()) {
             parts.add("Custom");
         }

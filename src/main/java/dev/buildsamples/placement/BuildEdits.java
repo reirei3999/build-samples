@@ -40,7 +40,7 @@ public final class BuildEdits {
             if (!Region.isLoaded(level, pos)) {
                 throw new IllegalArgumentException("The entire sample must be in loaded chunks");
             }
-            var state = transform.state(Replacement.apply(rules, cell.state(), cell.role()));
+            var state = transform.state(Replacement.apply(rules, cell));
             targets.add(new Target(pos, state));
         }
         return apply(level, Optional.of(sample.id()), actor, targets);

@@ -222,7 +222,8 @@ public final class SampleBrowserScreen extends Screen {
         int actionY = insY + insH - pad - actionH;
         int resetMatY = actionY - 2 - btnH;
         int rulesY = resetMatY - 3 - btnH;
-        int maxMidY = rulesY - 4;
+        int editorY = rulesY - 2 - btnH;
+        int maxMidY = editorY - 4;
 
         // Middle controls start cleanly below the 2-line sample header
         int curY = insY + (compact ? 25 : 34);
@@ -329,8 +330,15 @@ public final class SampleBrowserScreen extends Screen {
             }
         }
 
-        // Role-specific independent material pickers (@roof, @wall, @floor, @window, etc.)
         BuildingSample selected = state.selectedSample();
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.compose"),
+                btn -> minecraft.gui.setScreen(new HouseComposerScreen(this)))
+                .bounds(insX + pad, editorY, halfW, btnH).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.mix"),
+                btn -> minecraft.gui.setScreen(new MaterialMixerScreen(this, selected)))
+                .bounds(insX + pad + halfW + 3, editorY, halfW, btnH).build()).active = selected != null;
+
+        // Role-specific independent material pickers (@roof, @wall, @floor, @window, etc.)
         if (selected != null) {
             List<String> roles = ClientSampleStore.rolesOf(selected);
             int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;

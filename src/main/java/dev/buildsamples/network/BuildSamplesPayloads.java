@@ -2,7 +2,11 @@ package dev.buildsamples.network;
 
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.placement.HouseComposer;
+import dev.buildsamples.placement.HouseComposer.Draft;
+import dev.buildsamples.placement.HouseComposer.Selection;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -32,6 +36,8 @@ public final class BuildSamplesPayloads {
                 RequestSyncPayload.TYPE, RequestSyncPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 PlaceSamplePayload.TYPE, PlaceSamplePayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                CompositionPayload.TYPE, CompositionPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 CaptureSamplePayload.TYPE, CaptureSamplePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
@@ -121,6 +127,36 @@ public final class BuildSamplesPayloads {
         public PlaceSamplePayload {
             origin = origin.immutable();
             rules = List.copyOf(rules);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record CompositionPayload(PlaceSamplePayload placement, List<Selection> selections,
+                                     Optional<Identifier> saveAs) implements CustomPacketPayload {
+        public static final Type<CompositionPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "composition"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, Selection> SELECTION_CODEC = StreamCodec.composite(
+                ByteBufCodecs.stringUtf8(48), Selection::part,
+                Identifier.STREAM_CODEC, Selection::donor,
+                Selection::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, CompositionPayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        PlaceSamplePayload.STREAM_CODEC, CompositionPayload::placement,
+                        SELECTION_CODEC.apply(ByteBufCodecs.list(HouseComposer.MAX_SELECTIONS)),
+                        CompositionPayload::selections,
+                        ByteBufCodecs.optional(Identifier.STREAM_CODEC), CompositionPayload::saveAs,
+                        CompositionPayload::new);
+
+        public CompositionPayload {
+            selections = List.copyOf(selections);
+        }
+
+        public Draft draft() {
+            return new Draft(placement.sampleId(), selections);
         }
 
         @Override

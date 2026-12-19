@@ -1,6 +1,7 @@
 package dev.buildsamples.client;
 
 import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
@@ -24,6 +25,7 @@ public final class GhostPreviewState {
     private static final GhostPreviewState INSTANCE = new GhostPreviewState();
 
     private BuildingSample selectedSample;
+    private Draft composition;
     private boolean previewActive;
     private Rotation rotation = Rotation.NONE;
     private Mirror mirror = Mirror.NONE;
@@ -63,6 +65,15 @@ public final class GhostPreviewState {
     }
 
     public void selectSample(BuildingSample sample, boolean activatePreview) {
+        selectComposition(sample, null, activatePreview);
+    }
+
+    public Draft composition() {
+        return composition;
+    }
+
+    public void selectComposition(BuildingSample sample, Draft draft, boolean activatePreview) {
+        this.composition = draft;
         this.selectedSample = sample;
         this.lockedOrigin = null;
         updateLayerRange();
@@ -336,7 +347,7 @@ public final class GhostPreviewState {
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (var cell : selectedSample.cells()) {
             BlockPos worldPos = origin.offset(transform.offset(cell.offset()));
-            BlockState state = transform.state(Replacement.apply(rules, cell.state(), cell.role()));
+            BlockState state = transform.state(Replacement.apply(rules, cell));
             blocks.add(new PreviewBlock(worldPos, state));
             minX = Math.min(minX, worldPos.getX());
             minY = Math.min(minY, worldPos.getY());

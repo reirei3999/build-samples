@@ -30,6 +30,13 @@ All keybindings are customizable under **Controls → Build Samples**:
 
 The HUD shows the layer mode and the selected Y relative to the sample origin. Slicing only changes what you see, not what is placed. Red outlines mark visible preview cells that would change existing non-air blocks; the HUD counts overlaps across the whole sample, including hidden layers.
 
+### 家のパーツ合成・素材配合
+
+1. `B` キーでブラウザを開き、**家を合成**を選びます。元の家は同梱の `dormer_hearth_cottage` や `hip_roof_bay_workshop` などから選べます。
+2. 屋根、方角ごとの壁・窓、Y 座標ごとの床を選び、同じカテゴリのサンプルに差し替えます。パーツは元の位置に合わせて調整されます。方角は配置時の回転・反転をかける前のものです。
+3. **素材配合**では役割または個別パーツを選び、例として `stone_bricks*60,cracked_stone_bricks*25,mossy_stone_bricks*15` を適用できます。比率の合計は100でなくても構いません。任意のシードを指定すると、同じサンプルとシードで同じ配合になります。
+4. ゴーストプレビューを開始し、右クリックまたは `V` で配置します。再利用する場合は合成画面で ID を入力して**カスタムサンプルとして保存**を選びます。合成した形状と配合済みの素材がワールドに登録されます。
+
 ## Commands
 
 | Command | Example |
@@ -53,6 +60,7 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 - Placement mirrors first across `x` or `z` (or `none`), then rotates clockwise by `0`, `90`, `180` or `270` degrees around the supplied origin. All of those options can be omitted before `with`.
 - Rules are space-separated and the first applicable rule for each block wins. Use `oak_planks=spruce_planks` for specific blocks, `#minecraft:planks=minecraft:stone_bricks` for a tag, or a named family preset such as `oak_to_spruce`, `stone_brick_to_deepslate_tile`, or `clear_glass_to_blue_stained_glass`. Family presets convert corresponding wood, masonry, or glass shapes and leave unmatched parts alone.
 - During placement, use `@roof=deepslate_tile_stairs` for an exact block or `@roof=%oak_to_spruce` for a shape-preserving family replacement on that role only. Samples can have roles such as `wall`, `roof`, `frame`, `trim`, and `window`. Put a role override before the theme to give it priority. Regions do not retain sample roles after placement, so role rules and themes are not available with `swap`.
+- A placement rule such as `@wall=stone_bricks*60,cracked_stone_bricks*25,mossy_stone_bricks*15~42` applies a weighted mix. Weights are positive integers; `~42` is an optional seed (default: 0). Use `@part/wall_north=stone_bricks*2,mossy_stone_bricks*1` to target one face of a house. The mixer UI gives part mixes priority over role mixes and presets.
 - Themes: `theme_aincrad_stone_town` (アインクラッドの石造りの街), `theme_starting_city` (はじまりの街), `theme_dark_elf_castle` (ダークエルフの城), `theme_forest_village` (森の村), `theme_desert_caravan` (砂漠の宿場), `theme_snow_keep` (雪の砦), and `theme_nether_citadel` (ネザーの城塞). Themes color recognized materials by role while preserving available shapes and leaving unassigned details such as iron bars and water alone.
 - Region swaps include the matching half of a door, tall plant, or bed even if only one half is selected. Both halves must be in loaded chunks within the world border.
 - Edits overwrite existing blocks at their targets. Region swaps retain block-entity data only when the replacement supports the same block-entity type (for example, oak sign to spruce sign). In Minecraft 26.3, chests and trapped chests have different block-entity types, so a chest's contents are not transferred to a trapped chest. Per-player undo/redo keeps up to 50 edits in memory per server session via `/buildsamples undo` / `/buildsamples redo` or the `Z` / `Y` hotkeys (does not restore block-entity contents or indirect neighbor drops).

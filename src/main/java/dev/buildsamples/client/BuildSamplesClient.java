@@ -247,7 +247,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
         BlockPos origin = state.computeOrigin(mc.player.getEyePosition(), mc.player.getLookAngle(), hitBlock, hitFace);
         var sample = state.selectedSample();
         var ruleTokens = state.materials().buildRuleTokens(sample);
-        ClientNetworkHandler.sendPlace(sample, origin, state.rotation(), state.mirror(), ruleTokens);
+        ClientNetworkHandler.sendPlace(sample, state.composition(), origin, state.rotation(), state.mirror(), ruleTokens);
     }
 
     private static void drainPreviewKeys() {

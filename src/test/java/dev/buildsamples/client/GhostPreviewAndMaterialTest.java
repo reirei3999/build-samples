@@ -54,6 +54,28 @@ class GhostPreviewAndMaterialTest {
     }
 
     @Test
+    void materialMixConfigPrioritizesPartAndSkipsUnavailableScopes() {
+        var sample = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(s -> s.id().equals(Identifier.parse("build_samples:dormer_hearth_cottage")))
+                .findFirst().orElseThrow();
+        var config = new MaterialOverrideConfig();
+        config.setMix("wall", "stone_bricks*1,cracked_stone_bricks*1");
+        config.setMix("part/wall_north", "mossy_stone_bricks*1,mossy_cobblestone*1");
+        config.setMix("part/unknown", "stone_bricks*1,cracked_stone_bricks*1");
+        config.setRoleTarget("wall", "stone");
+        var tokens = config.buildRuleTokens(sample);
+        assertEquals("@part/wall_north=mossy_stone_bricks*1,mossy_cobblestone*1", tokens.getFirst());
+        assertEquals("@wall=stone_bricks*1,cracked_stone_bricks*1", tokens.get(1));
+        assertFalse(tokens.stream().anyMatch(token -> token.contains("unknown")));
+        var rules = ReplacementParser.parse(tokens, sample, null);
+        var north = sample.cells().stream().filter(cell -> cell.part().equals("wall_north")).findFirst().orElseThrow();
+        var replaced = Replacement.apply(rules, north);
+        assertTrue(replaced.is(Blocks.MOSSY_STONE_BRICKS) || replaced.is(Blocks.MOSSY_COBBLESTONE));
+        config.reset();
+        assertTrue(config.buildRuleTokens(sample).isEmpty());
+    }
+
+    @Test
     void ghostPreviewOriginSnapsLocksAndResolvesTransformedBlocks() {
         var state = GhostPreviewState.get();
         state.cancelPreview();

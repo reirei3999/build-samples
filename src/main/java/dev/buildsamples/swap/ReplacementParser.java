@@ -51,19 +51,24 @@ public final class ReplacementParser {
     private static Replacement parseReplacement(HolderLookup.Provider registries, BuildingSample sample,
                                                 String from, String to) {
         if (from.startsWith("@")) {
-            String role = from.substring(1);
+            boolean part = from.startsWith("@part/");
+            String scope = from.substring(part ? "@part/".length() : 1);
             if (sample == null) {
                 throw new IllegalArgumentException("Sample roles are only available during placement");
             }
-            if (role.isEmpty() || sample.cells().stream().noneMatch(cell -> cell.role().equals(role))) {
-                throw new IllegalArgumentException("Unknown role for " + sample.id() + ": " + from);
+            if (scope.isEmpty() || sample.cells().stream()
+                    .noneMatch(cell -> (part ? cell.part() : cell.role()).equals(scope))) {
+                throw new IllegalArgumentException("Unknown role or part for " + sample.id() + ": " + from);
+            }
+            if (part || to.contains("*") || to.contains(",") || to.contains("~")) {
+                return parseMix(scope, part, to);
             }
             if (to.startsWith("%")) {
                 var preset = MaterialPresets.find(to.substring(1))
                         .orElseThrow(() -> new IllegalArgumentException("Unknown material preset: " + to));
-                return Replacement.forRole(role, preset);
+                return Replacement.forRole(scope, preset);
             }
-            return Replacement.role(role, block(to));
+            return Replacement.role(scope, block(to));
         }
         if (from.startsWith("#")) {
             var tag = TagKey.create(Registries.BLOCK, identifier(from.substring(1)));
@@ -73,6 +78,27 @@ public final class ReplacementParser {
             return Replacement.tag(tag, block(to));
         }
         return Replacement.block(block(from), block(to));
+    }
+
+    private static Replacement parseMix(String scope, boolean part, String target) {
+        String[] seeded = target.split("~", -1);
+        if (seeded.length > 2) {
+            throw new IllegalArgumentException("Expected a single optional material mix seed");
+        }
+        try {
+            long seed = seeded.length == 2 ? Long.parseLong(seeded[1]) : 0L;
+            var entries = new ArrayList<WeightedReplacement.Entry>();
+            for (String entry : seeded[0].split(",", -1)) {
+                String[] pair = entry.split("\\*", -1);
+                if (pair.length != 2) {
+                    throw new IllegalArgumentException("Expected block*weight in material mix: " + entry);
+                }
+                entries.add(new WeightedReplacement.Entry(block(pair[0]), Integer.parseInt(pair[1])));
+            }
+            return new WeightedReplacement(scope, part, entries, seed);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Material weights and seed must be integers", e);
+        }
     }
 
     private static Identifier identifier(String text) {

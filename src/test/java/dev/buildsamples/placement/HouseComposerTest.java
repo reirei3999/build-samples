@@ -1,0 +1,102 @@
+package dev.buildsamples.placement;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.mojang.serialization.JsonOps;
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.api.BuildingSample.Cell;
+import dev.buildsamples.placement.HouseComposer.Draft;
+import dev.buildsamples.placement.HouseComposer.Selection;
+import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.ReplacementParser;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class HouseComposerTest {
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test
+    void fitsRoofAndRotatesOnlySelectedFace() {
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(new BlockPos(0, 2, 0), Blocks.OAK_PLANKS.defaultBlockState(), "roof", "roof"),
+                new Cell(new BlockPos(2, 2, 2), Blocks.OAK_PLANKS.defaultBlockState(), "roof", "roof"),
+                new Cell(new BlockPos(2, 1, 1), Blocks.BRICKS.defaultBlockState(), "wall", "wall_east"),
+                new Cell(new BlockPos(0, 1, 1), Blocks.BRICKS.defaultBlockState(), "wall", "wall_west"),
+                new Cell(BlockPos.ZERO, Blocks.OAK_PLANKS.defaultBlockState(), "floor", "floor_0")));
+        var roof = new BuildingSample(id("roof"), Category.ROOF,
+                List.of(new Cell(new BlockPos(4, 6, 8), Blocks.STONE_BRICKS.defaultBlockState(), "roof")));
+        var wall = new BuildingSample(id("wall"), Category.WALL,
+                List.of(new Cell(BlockPos.ZERO, Blocks.STONE_BRICK_STAIRS.defaultBlockState()
+                        .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH), "wall")));
+        var samples = Map.of(base.id(), base, roof.id(), roof, wall.id(), wall);
+        var swaps = List.of(new Selection("wall_east", wall.id()), new Selection("roof", roof.id()));
+        var combined = HouseComposer.compose(new Draft(base.id(), swaps), samples::get);
+        assertEquals(combined, HouseComposer.compose(new Draft(base.id(), swaps.reversed()), samples::get));
+        assertEquals(9, combined.cells().stream().filter(cell -> cell.part().equals("roof")).count());
+        assertTrue(combined.cells().stream().filter(cell -> cell.part().equals("roof"))
+                .allMatch(cell -> cell.offset().getY() == 2 && cell.state().is(Blocks.STONE_BRICKS)));
+        assertTrue(combined.cells().contains(base.cells().get(3)));
+        assertTrue(combined.cells().contains(base.cells().get(4)));
+        var east = combined.cells().stream().filter(cell -> cell.part().equals("wall_east")).findFirst().orElseThrow();
+        assertEquals(base.cells().get(2).offset(), east.offset());
+        assertSame(Direction.EAST, east.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+        assertThrows(IllegalArgumentException.class,
+                () -> HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", wall.id()))), samples::get));
+    }
+
+    @Test
+    void bundledHouseCanReplaceFloorAndWindowAndSaveMixedStates() {
+        var registry = SampleRegistry.loadBuiltIns();
+        var byId = registry.builtIns().stream().collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:dormer_hearth_cottage"));
+        assertTrue(HouseComposer.parts(base).containsAll(List.of("roof", "wall_north", "floor_0", "window_east")));
+        var draft = new Draft(base.id(), List.of(
+                new Selection("floor_0", Identifier.parse("build_samples:tavern_checker_floor")),
+                new Selection("window_east", Identifier.parse("build_samples:projecting_bay_window"))));
+        var combined = HouseComposer.compose(draft, byId::get);
+        assertFalse(combined.cells().stream().filter(cell -> cell.part().equals("floor_0")).toList()
+                .equals(base.cells().stream().filter(cell -> cell.part().equals("floor_0")).toList()));
+        assertTrue(combined.cells().stream().anyMatch(cell -> cell.part().equals("window_east")));
+        var mix = ReplacementParser.parse("@part/floor_0=stone_bricks*60,mossy_stone_bricks*40", combined, null);
+        var saved = HouseComposer.bake(combined, id("saved"), mix);
+        assertEquals(id("saved"), saved.id());
+        assertTrue(saved.cells().stream().filter(cell -> cell.part().equals("floor_0"))
+                .allMatch(cell -> cell.state().is(Blocks.STONE_BRICKS) || cell.state().is(Blocks.MOSSY_STONE_BRICKS)));
+        var serialized = BuildingSample.CODEC.encodeStart(JsonOps.INSTANCE, saved).getOrThrow();
+        assertEquals(saved, BuildingSample.CODEC.parse(JsonOps.INSTANCE, serialized).getOrThrow());
+    }
+
+    @Test
+    void swappingTheWorkshopRoofLeavesTheLowerBayAndWallFraming() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(java.util.stream.Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
+        var donor = Identifier.parse("build_samples:aincrad_gable_roof");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", donor))), byId::get);
+        var baseLower = base.cells().stream().filter(cell -> cell.offset().getY() < 5).toList();
+        assertTrue(mixed.cells().containsAll(baseLower));
+        assertTrue(mixed.cells().stream().filter(cell -> cell.part().equals("roof")).count() > 0);
+    }
+
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath("test", path);
+    }
+}
