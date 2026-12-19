@@ -30,6 +30,7 @@ public final class SampleBrowserScreen extends Screen {
     private Category selectedCategory;
     private String searchQuery = "";
     private int scrollOffset;
+    private int rolePage;
     private long lastCardClickMs;
     private Identifier lastClickedId;
 
@@ -332,19 +333,37 @@ public final class SampleBrowserScreen extends Screen {
         BuildingSample selected = state.selectedSample();
         if (selected != null) {
             List<String> roles = ClientSampleStore.rolesOf(selected);
-            int maxRoles = Math.min(roles.size(), 3);
-            for (int i = 0; i < maxRoles && curY + btnH <= maxMidY; i++) {
-                String role = roles.get(i);
-                String current = materials.roleTarget(role);
-                String roleVal = current == null ? "Default" : prettyName(current);
-                addRenderableWidget(Button.builder(
-                        Component.literal("@" + role + ": " + roleVal),
-                        btn -> {
-                            materials.setRoleTarget(role, cycleOption(ROLE_FAMILY_OPTIONS, current));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad, curY, btnW, btnH).build());
-                curY += rowStep;
+            int slotsAvailable = curY + btnH <= maxMidY ? 1 + (maxMidY - (curY + btnH)) / rowStep : 0;
+            if (!roles.isEmpty() && slotsAvailable > 0) {
+                boolean needsPaging = roles.size() > slotsAvailable && slotsAvailable >= 2;
+                int perPage = needsPaging ? slotsAvailable - 1 : Math.min(roles.size(), slotsAvailable);
+                int totalPages = Math.max(1, (roles.size() + perPage - 1) / perPage);
+                rolePage = Math.floorMod(rolePage, totalPages);
+                int startIdx = rolePage * perPage;
+                int endIdx = Math.min(roles.size(), startIdx + perPage);
+                for (int i = startIdx; i < endIdx; i++) {
+                    String role = roles.get(i);
+                    String current = materials.roleTarget(role);
+                    String roleVal = current == null ? "Default" : prettyName(current);
+                    addRenderableWidget(Button.builder(
+                            Component.literal("@" + role + ": " + roleVal),
+                            btn -> {
+                                materials.setRoleTarget(role, cycleOption(ROLE_FAMILY_OPTIONS, current));
+                                state.invalidateCache();
+                                rebuildWidgets();
+                            }).bounds(insX + pad, curY, btnW, btnH).build());
+                    curY += rowStep;
+                }
+                if (needsPaging) {
+                    int pageDisplay = rolePage + 1;
+                    addRenderableWidget(Button.builder(
+                            Component.literal("Roles (" + pageDisplay + "/" + totalPages + ") >"),
+                            btn -> {
+                                rolePage = (rolePage + 1) % totalPages;
+                                rebuildWidgets();
+                            }).bounds(insX + pad, curY, btnW, btnH).build());
+                    curY += rowStep;
+                }
             }
         }
 
@@ -646,6 +665,7 @@ public final class SampleBrowserScreen extends Screen {
                             || (clicked.id().equals(lastClickedId) && (now - lastCardClickMs) < 350L);
                     lastClickedId = clicked.id();
                     lastCardClickMs = now;
+                    rolePage = 0;
                     GhostPreviewState.get().selectSample(clicked, isDouble);
                     if (isDouble) {
                         onClose();
