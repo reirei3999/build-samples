@@ -3,12 +3,17 @@ package dev.buildsamples.network;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.EditSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SampleEditSelectionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SampleOverrideIdsPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SaveSampleEditPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.placement.RepeatPlacement;
@@ -16,6 +21,7 @@ import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.placement.ScatterPlacement;
 import io.netty.buffer.Unpooled;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
@@ -40,6 +46,20 @@ class BuildSamplesPayloadsTest {
         check(CustomSampleIdsPayload.STREAM_CODEC, new CustomSampleIdsPayload(List.of(id, renamed)));
         check(RenameSamplePayload.STREAM_CODEC, new RenameSamplePayload(id, renamed));
         check(DeleteSamplePayload.STREAM_CODEC, new DeleteSamplePayload(id));
+    }
+
+    @Test
+    void sampleEditingPayloadsRoundTrip() {
+        var id = Identifier.parse("build_samples:stone_wall");
+        var dimension = Identifier.parse("minecraft:overworld");
+        var from = new BlockPos(-6, 63, 10);
+        var to = new BlockPos(-3, 66, 11);
+        check(EditSamplePayload.STREAM_CODEC, new EditSamplePayload(id));
+        check(SaveSampleEditPayload.STREAM_CODEC, new SaveSampleEditPayload(id, from, to));
+        check(SampleEditSelectionPayload.STREAM_CODEC, new SampleEditSelectionPayload(dimension,
+                Optional.of(new CaptureSamplePayload(id, Category.WALL, from, to))));
+        check(SampleEditSelectionPayload.STREAM_CODEC, new SampleEditSelectionPayload(dimension, Optional.empty()));
+        check(SampleOverrideIdsPayload.STREAM_CODEC, new SampleOverrideIdsPayload(List.of(id)));
     }
 
     @Test

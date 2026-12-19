@@ -72,6 +72,7 @@ public final class GhostPreviewState {
     private BlockPos capturePos1;
     private BlockPos capturePos2;
     private ResourceKey<Level> captureDimension;
+    private Identifier editingSampleId;
 
     // Cached preview geometry
     private BuildingSample cachedSample;
@@ -358,6 +359,18 @@ public final class GhostPreviewState {
         return capturePos1;
     }
 
+    public Identifier editingSampleId() {
+        return editingSampleId;
+    }
+
+    public void beginSampleEdit(Identifier id, BlockPos from, BlockPos to, ResourceKey<Level> dimension) {
+        cancelPreview();
+        clearCaptureSelection();
+        setCapturePos1(from, dimension);
+        setCapturePos2(to, dimension);
+        editingSampleId = id;
+    }
+
     public BlockPos capturePos2() {
         return capturePos2;
     }
@@ -409,10 +422,17 @@ public final class GhostPreviewState {
         this.captureDimension = pos == null && capturePos1 == null ? null : dimension;
     }
 
-    public void clearCaptureSelection() {
+    public void clearCaptureBounds() {
         this.capturePos1 = null;
         this.capturePos2 = null;
-        this.captureDimension = null;
+        if (editingSampleId == null) {
+            this.captureDimension = null;
+        }
+    }
+
+    public void clearCaptureSelection() {
+        this.editingSampleId = null;
+        clearCaptureBounds();
     }
 
     public int cycleCaptureCorner(BlockPos pos) {

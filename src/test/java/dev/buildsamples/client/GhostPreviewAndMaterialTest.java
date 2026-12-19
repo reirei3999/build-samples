@@ -24,6 +24,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -144,6 +145,30 @@ class GhostPreviewAndMaterialTest {
         assertTrue(replaced.is(Blocks.MOSSY_STONE_BRICKS) || replaced.is(Blocks.MOSSY_COBBLESTONE));
         config.reset();
         assertTrue(config.buildRuleTokens(sample).isEmpty());
+    }
+
+    @Test
+    void clearingCaptureBoundsKeepsTheEditTargetWhileNewCornersAreSelected() {
+        var state = new GhostPreviewState();
+        var id = Identifier.parse("test:sample");
+        var from = new BlockPos(3, 64, 2);
+        var to = from.offset(2, 3, 1);
+        state.beginSampleEdit(id, from, to, Level.OVERWORLD);
+
+        state.clearCaptureBounds();
+        assertNull(state.capturePos1());
+        assertNull(state.capturePos2());
+        assertEquals(id, state.editingSampleId());
+
+        state.setCapturePos1(from, Level.OVERWORLD);
+        state.setCapturePos2(to, Level.OVERWORLD);
+        assertEquals(new CaptureSelection(from, to), state.captureSelection());
+        assertEquals(id, state.editingSampleId());
+
+        state.clearCaptureBounds();
+        state.ensureCaptureDimension(Level.NETHER);
+        assertNull(state.editingSampleId());
+        assertNull(state.captureDimension());
     }
 
     @Test

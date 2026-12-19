@@ -17,6 +17,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.storage.SavedDataStorage;
@@ -103,5 +104,58 @@ class WorldSamplesTest {
         try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
             assertEquals(sample, storage.computeIfAbsent(WorldSamples.TYPE).find(id));
         }
+    }
+
+    @Test
+    void editingReplacesCustomSampleUnderTheSameIdWithoutCreatingUnknownIds(@TempDir Path dir) {
+        var registry = SampleRegistry.loadBuiltIns();
+        var id = Identifier.parse("test:custom");
+        var original = singleBlock(id, Blocks.STONE);
+        var edited = singleBlock(id, Blocks.COBBLESTONE);
+        var registries = HolderLookup.Provider.create(Stream.of(BuiltInRegistries.BLOCK));
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            var saved = storage.computeIfAbsent(WorldSamples.TYPE);
+            assertThrows(IllegalArgumentException.class, () -> registry.saveEditForWorld(saved, edited));
+            assertTrue(saved.add(original));
+            registry.saveEditForWorld(saved, edited);
+            assertEquals(List.of(edited), List.copyOf(saved.samples()));
+            storage.saveAndJoin();
+        }
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            assertEquals(edited, registry.findForWorld(storage.computeIfAbsent(WorldSamples.TYPE), id).orElseThrow());
+        }
+    }
+
+    @Test
+    void editedBuiltInShadowsTheCatalogUntilTheOverrideIsRemoved(@TempDir Path dir) {
+        var registry = SampleRegistry.loadBuiltIns();
+        var id = Identifier.parse("build_samples:stone_wall");
+        var edited = singleBlock(id, Blocks.BRICKS);
+        var registries = HolderLookup.Provider.create(Stream.of(BuiltInRegistries.BLOCK));
+        BuildingSample original;
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            var saved = storage.computeIfAbsent(WorldSamples.TYPE);
+            original = registry.findForWorld(saved, id).orElseThrow();
+            registry.saveEditForWorld(saved, edited);
+            assertEquals(List.of(edited), registry.listForWorld(saved).stream()
+                    .filter(sample -> sample.id().equals(id)).toList());
+            storage.saveAndJoin();
+        }
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            var saved = storage.computeIfAbsent(WorldSamples.TYPE);
+            assertEquals(edited, registry.findForWorld(saved, id).orElseThrow());
+            registry.deleteForWorld(saved, id);
+            assertEquals(original, registry.findForWorld(saved, id).orElseThrow());
+            assertThrows(IllegalArgumentException.class, () -> registry.deleteForWorld(saved, id));
+            storage.saveAndJoin();
+        }
+        try (var storage = new SavedDataStorage(dir, DataFixers.getDataFixer(), registries)) {
+            assertEquals(original, registry.findForWorld(storage.computeIfAbsent(WorldSamples.TYPE), id).orElseThrow());
+        }
+    }
+
+    private static BuildingSample singleBlock(Identifier id, Block block) {
+        return new BuildingSample(id, BuildingSample.Category.WALL, List.of(
+                new BuildingSample.Cell(BlockPos.ZERO, block.defaultBlockState(), "wall")));
     }
 }
