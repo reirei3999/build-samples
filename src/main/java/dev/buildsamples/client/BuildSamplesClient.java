@@ -2,6 +2,7 @@ package dev.buildsamples.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.buildsamples.client.ui.SampleBrowserScreen;
+import dev.buildsamples.client.ui.SamplePreviewRenderer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -54,6 +55,7 @@ public final class BuildSamplesClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientNetworkHandler.register();
         GhostPreviewRenderer.register();
+        SamplePreviewRenderer.register();
         PreviewHudOverlay.register();
         registerKeyMappings();
         registerClientEvents();

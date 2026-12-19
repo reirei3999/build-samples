@@ -7,6 +7,8 @@ import dev.buildsamples.client.BuildSamplesClient;
 import dev.buildsamples.client.ClientNetworkHandler;
 import dev.buildsamples.client.ClientSampleStore;
 import dev.buildsamples.client.GhostPreviewState;
+import dev.buildsamples.client.GhostPreviewState.PreviewSnapshot;
+import dev.buildsamples.client.SamplePreviewGeometry;
 import dev.buildsamples.client.ui.BlockPickerOptions.Scope;
 import dev.buildsamples.swap.MaterialPresets;
 import dev.buildsamples.swap.VariationSeedMode;
@@ -23,6 +25,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
@@ -37,6 +40,7 @@ public final class SampleBrowserScreen extends Screen {
     private static final Logger LOGGER = LoggerFactory.getLogger(SampleBrowserScreen.class);
     private static final int CARD_HEIGHT = 40;
     private static final int CARD_GAP = 5;
+    private static final String PREVIEW_LABEL = "screen.build_samples.model_preview.";
     private static final List<Category> ALL_CATEGORIES = buildCategoryOptions();
     private static SampleBrowserState rememberedState;
 
@@ -54,6 +58,12 @@ public final class SampleBrowserScreen extends Screen {
     private int rolePage;
     private long lastCardClickMs;
     private Identifier lastClickedId;
+    private PreviewPanelLayout previewLayout;
+    private PreviewSnapshot previewSnapshot;
+    private SamplePreviewCamera previewCamera = SamplePreviewCamera.DEFAULT;
+    private boolean previewDragging;
+    private boolean previewAutoRotate;
+    private long lastPreviewFrameNanos;
 
     private String captureIdText = "sao:custom_sample";
     private Category captureCategory = Category.WALL;
@@ -194,6 +204,8 @@ public final class SampleBrowserScreen extends Screen {
     @Override
     public void removed() {
         saveViewState();
+        previewDragging = false;
+        lastPreviewFrameNanos = 0;
         super.removed();
     }
 
@@ -232,7 +244,13 @@ public final class SampleBrowserScreen extends Screen {
     private void initBrowseTab(int margin, int startY, boolean compact) {
         var state = GhostPreviewState.get();
         var store = ClientSampleStore.get();
+        if (inspectedSample != state.selectedSample()) {
+            previewCamera = SamplePreviewCamera.DEFAULT;
+            previewDragging = false;
+        }
         inspectedSample = state.selectedSample();
+        previewSnapshot = null;
+        previewLayout = null;
         int totalW = width - margin * 2;
         int panelGap = compact ? 6 : 10;
         insW = Math.min(224, Math.max(148, (int) (totalW * (compact ? 0.44 : 0.35))));
@@ -336,7 +354,16 @@ public final class SampleBrowserScreen extends Screen {
         gridW = leftW;
         var panels = BrowsePanelLayout.fit(height, margin, startY, gridY, toolbarHeight, compact);
         gridH = panels.gridHeight();
-        gridCols = leftW >= 350 ? 3 : (leftW >= 210 ? 2 : 1);
+        if (inspectedSample != null) {
+            previewLayout = PreviewPanelLayout.fit(gridX, gridY, gridW, gridH);
+            var cards = previewLayout.cards();
+            gridX = cards.left();
+            gridY = cards.top();
+            gridW = cards.width();
+            gridH = cards.height();
+            addModelPreviewControls(previewLayout.panel());
+        }
+        gridCols = gridW >= 350 ? 3 : (gridW >= 210 ? 2 : 1);
 
         // Right inspector panel (strictly budgeted vertically so zero overlap at 341x256 and above)
         insX = margin + leftW + panelGap;
@@ -344,7 +371,7 @@ public final class SampleBrowserScreen extends Screen {
         insH = Math.max(120, height - insY - margin);
 
         if (compact) {
-            addSelectionToolbar(gridX, panels.selectionToolbarY(), gridW, toolbarHeight);
+            addSelectionToolbar(margin, panels.selectionToolbarY(), leftW, toolbarHeight);
         } else {
             addSelectionToolbar(insX, panels.selectionToolbarY(), insW, toolbarHeight);
         }
@@ -490,6 +517,7 @@ public final class SampleBrowserScreen extends Screen {
         customRulesBox.setResponder(value -> {
             materials.setCustomRules(value);
             state.invalidateCache();
+            previewSnapshot = null;
         });
         addRenderableWidget(customRulesBox);
 
@@ -549,6 +577,47 @@ public final class SampleBrowserScreen extends Screen {
             return compact ? new BrowsePanelLayout(gridHeight, startY, gridY + gridHeight + 4)
                     : new BrowsePanelLayout(gridHeight, startY + toolbarSpace, startY);
         }
+    }
+
+    record PreviewPanelLayout(ScreenRectangle panel, ScreenRectangle cards) {
+        private static final int GAP = 5;
+        private static final int HEADER = 13;
+        private static final int CONTROLS = 18;
+
+        static PreviewPanelLayout fit(int x, int y, int width, int height) {
+            if (width >= 330) {
+                int previewWidth = (width - GAP) / 2;
+                return new PreviewPanelLayout(new ScreenRectangle(x + width - previewWidth, y, previewWidth, height),
+                        new ScreenRectangle(x, y, width - previewWidth - GAP, height));
+            }
+            int previewHeight = Math.min((height - GAP) * 3 / 5, Math.max(HEADER + CONTROLS + 8, height - GAP - 44));
+            return new PreviewPanelLayout(new ScreenRectangle(x, y, width, previewHeight),
+                    new ScreenRectangle(x, y + previewHeight + GAP, width, height - previewHeight - GAP));
+        }
+
+        ScreenRectangle viewport() {
+            return new ScreenRectangle(panel.left() + 1, panel.top() + HEADER,
+                    panel.width() - 2, panel.height() - HEADER - CONTROLS);
+        }
+    }
+
+    private void addModelPreviewControls(ScreenRectangle panel) {
+        int x = panel.left() + 2;
+        int y = panel.bottom() - 17;
+        int autoWidth = (panel.width() - 6) * 3 / 5;
+        addRenderableWidget(Button.builder(autoRotateLabel(), button -> {
+            previewAutoRotate = !previewAutoRotate;
+            lastPreviewFrameNanos = 0;
+            button.setMessage(autoRotateLabel());
+        }).bounds(x, y, autoWidth, 15).build());
+        addRenderableWidget(Button.builder(Component.translatable(PREVIEW_LABEL + "reset"),
+                button -> previewCamera = SamplePreviewCamera.DEFAULT)
+                .tooltip(Tooltip.create(Component.translatable(PREVIEW_LABEL + "reset_tooltip")))
+                .bounds(x + autoWidth + 2, y, panel.width() - autoWidth - 6, 15).build());
+    }
+
+    private Component autoRotateLabel() {
+        return Component.translatable(PREVIEW_LABEL + (previewAutoRotate ? "auto_on" : "auto_off"));
     }
 
     private void addSelectionToolbar(int x, int y, int toolbarW, int toolbarH) {
@@ -704,6 +773,8 @@ public final class SampleBrowserScreen extends Screen {
 
     private void switchTab(boolean toCapture) {
         captureTab = toCapture;
+        previewDragging = false;
+        lastPreviewFrameNanos = 0;
         captureError = "";
         rebuildWidgets();
     }
@@ -780,6 +851,8 @@ public final class SampleBrowserScreen extends Screen {
         var store = ClientSampleStore.get();
         var filtered = store.filter(selectedCategory, searchQuery, favoritesOnly);
 
+        renderModelPreview(graphics, state);
+
         // Left sample grid backdrop
         graphics.fill(gridX, gridY, gridX + gridW, gridY + gridH, 0xAA0E1624);
         graphics.outline(gridX, gridY, gridW, gridH, 0xFF233248);
@@ -851,6 +924,35 @@ public final class SampleBrowserScreen extends Screen {
         }
     }
 
+    private void renderModelPreview(GuiGraphicsExtractor graphics, GhostPreviewState state) {
+        if (previewLayout == null) {
+            return;
+        }
+        var panel = previewLayout.panel();
+        var viewport = previewLayout.viewport();
+        graphics.fill(panel.left(), panel.top(), panel.right(), panel.bottom(), 0xFF101929);
+        graphics.outline(panel.left(), panel.top(), panel.width(), panel.height(), 0xFF28374E);
+        graphics.fillGradient(viewport.left(), viewport.top(), viewport.right(), viewport.bottom(),
+                0xFF24344B, 0xFF131D2D);
+        String hint = Component.translatable(PREVIEW_LABEL + "hint").getString();
+        graphics.text(font, truncate(hint, panel.width() - 10), panel.left() + 5, panel.top() + 3, 0xFFCBD5E1, false);
+
+        long now = System.nanoTime();
+        if (previewAutoRotate && !previewDragging && lastPreviewFrameNanos != 0) {
+            previewCamera = previewCamera.advance(Math.min(0.1, (now - lastPreviewFrameNanos) * 1e-9));
+        }
+        lastPreviewFrameNanos = now;
+        if (viewport.height() <= 0) {
+            return;
+        }
+        if (previewSnapshot == null) {
+            previewSnapshot = SamplePreviewGeometry.resolve(inspectedSample, BlockPos.ZERO, state.transform(),
+                    state.materials().buildRuleTokens(inspectedSample),
+                    minecraft.level == null ? null : minecraft.level.registryAccess());
+        }
+        SamplePreviewRenderer.extract(graphics, viewport, previewSnapshot, previewCamera);
+    }
+
     private void renderCapturePanel(GuiGraphicsExtractor graphics) {
         var state = GhostPreviewState.get();
         int panelW = Math.min(360, width - margin * 2);
@@ -894,6 +996,12 @@ public final class SampleBrowserScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && isOverModelPreview(event.x(), event.y())) {
+            setFocused(null);
+            lastClickedId = null;
+            previewDragging = true;
+            return true;
+        }
         if (!captureTab && event.button() == InputConstants.MOUSE_BUTTON_LEFT
                 && event.x() >= gridX && event.x() < gridX + gridW
                 && event.y() >= gridY && event.y() < gridY + gridH) {
@@ -908,8 +1016,7 @@ public final class SampleBrowserScreen extends Screen {
                 if (event.x() >= cx && event.x() < cx + cardW && event.y() >= cy && event.y() < cy + CARD_HEIGHT) {
                     BuildingSample clicked = filtered.get(i);
                     long now = System.currentTimeMillis();
-                    boolean isDouble = doubleClick
-                            || (clicked.id().equals(lastClickedId) && (now - lastCardClickMs) < 350L);
+                    boolean isDouble = clicked.id().equals(lastClickedId) && (now - lastCardClickMs) < 350L;
                     lastClickedId = clicked.id();
                     lastCardClickMs = now;
                     rolePage = 0;
@@ -928,7 +1035,38 @@ public final class SampleBrowserScreen extends Screen {
     }
 
     @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (previewDragging && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            previewCamera = previewCamera.drag(dx, dy);
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (previewDragging && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            previewDragging = false;
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    private boolean isOverModelPreview(double mouseX, double mouseY) {
+        if (captureTab || previewLayout == null) {
+            return false;
+        }
+        var viewport = previewLayout.viewport();
+        return mouseX >= viewport.left() && mouseX < viewport.right()
+                && mouseY >= viewport.top() && mouseY < viewport.bottom();
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (isOverModelPreview(mouseX, mouseY)) {
+            previewCamera = previewCamera.scroll(scrollY);
+            return true;
+        }
         if (!captureTab && mouseX >= gridX && mouseX < gridX + gridW
                 && mouseY >= gridY && mouseY < gridY + gridH) {
             var filtered = ClientSampleStore.get().filter(selectedCategory, searchQuery, favoritesOnly);

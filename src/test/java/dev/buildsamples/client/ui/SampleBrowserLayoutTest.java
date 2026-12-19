@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.buildsamples.client.ui.SampleBrowserScreen.BrowsePanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.CapturePanelLayout;
+import dev.buildsamples.client.ui.SampleBrowserScreen.PreviewPanelLayout;
 import dev.buildsamples.client.ui.SampleBrowserScreen.RolePickerPage;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +19,25 @@ class SampleBrowserLayoutTest {
         assertEquals(inspectorStart, layout.inspectorY());
         assertEquals(gridStart + layout.gridHeight() + 4, layout.selectionToolbarY());
         assertEquals(232, layout.selectionToolbarY() + buttonHeight);
+    }
+
+    @Test
+    void compactPreviewAndGridFitAboveTheSelectionToolbar() {
+        var layout = PreviewPanelLayout.fit(8, 97, 220, 113);
+        assertEquals(8, layout.viewport().left() - 1);
+        assertTrue(layout.viewport().height() > 0);
+        assertTrue(layout.viewport().bottom() < layout.panel().bottom());
+        assertTrue(layout.panel().bottom() < layout.cards().top());
+        assertEquals(210, layout.cards().bottom());
+    }
+
+    @Test
+    void widePreviewIsBesideTheGridAndStaysInTheExistingBrowseColumn() {
+        var layout = PreviewPanelLayout.fit(12, 110, 400, 200);
+        assertTrue(layout.cards().right() < layout.panel().left());
+        assertEquals(layout.cards().top(), layout.panel().top());
+        assertEquals(layout.cards().bottom(), layout.panel().bottom());
+        assertEquals(412, layout.panel().right());
     }
 
     @Test

@@ -10,9 +10,7 @@ import dev.buildsamples.placement.PlacementInstance;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.placement.ScatterPlacement;
-import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.OptionalInt;
@@ -81,8 +79,7 @@ public final class GhostPreviewState {
     private Rotation cachedRotation;
     private Mirror cachedMirror;
     private List<String> cachedRuleTokens = List.of();
-    private List<PreviewBlock> cachedBlocks = List.of();
-    private Bounds cachedBounds;
+    private PreviewSnapshot cachedSnapshot;
 
     GhostPreviewState() {}
 
@@ -463,38 +460,15 @@ public final class GhostPreviewState {
         if (selectedSample == cachedSample && origin.equals(cachedOrigin)
                 && rotation == cachedRotation && mirror == cachedMirror
                 && ruleTokens.equals(cachedRuleTokens)) {
-            return new PreviewSnapshot(cachedBlocks, cachedBounds);
+            return cachedSnapshot;
         }
-        List<Replacement> rules;
-        try {
-            rules = ReplacementParser.parse(ruleTokens, selectedSample, registries);
-        } catch (IllegalArgumentException e) {
-            rules = List.of();
-        }
-        var transform = transform();
-        var blocks = new ArrayList<PreviewBlock>(selectedSample.cells().size());
-        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (var cell : selectedSample.cells()) {
-            BlockPos worldPos = origin.offset(transform.offset(cell.offset()));
-            BlockState state = transform.state(Replacement.apply(rules, cell, worldPos, 0L));
-            blocks.add(new PreviewBlock(worldPos, state));
-            minX = Math.min(minX, worldPos.getX());
-            minY = Math.min(minY, worldPos.getY());
-            minZ = Math.min(minZ, worldPos.getZ());
-            maxX = Math.max(maxX, worldPos.getX());
-            maxY = Math.max(maxY, worldPos.getY());
-            maxZ = Math.max(maxZ, worldPos.getZ());
-        }
+        cachedSnapshot = SamplePreviewGeometry.resolve(selectedSample, origin, transform(), ruleTokens, registries);
         cachedSample = selectedSample;
         cachedOrigin = origin.immutable();
         cachedRotation = rotation;
         cachedMirror = mirror;
         cachedRuleTokens = ruleTokens;
-        cachedBlocks = List.copyOf(blocks);
-        cachedBounds = blocks.isEmpty() ? null
-                : new Bounds(new BlockPos(minX, minY, minZ), new BlockPos(maxX, maxY, maxZ));
-        return new PreviewSnapshot(cachedBlocks, cachedBounds);
+        return cachedSnapshot;
     }
 
     BatchPreview resolveBatch(BlockPos origin, HolderLookup.Provider registries,
@@ -570,8 +544,7 @@ public final class GhostPreviewState {
     public void invalidateCache() {
         cachedSample = null;
         cachedOrigin = null;
-        cachedBlocks = List.of();
-        cachedBounds = null;
+        cachedSnapshot = null;
         cachedBatch = null;
         cachedInstances = List.of();
         batchError = null;

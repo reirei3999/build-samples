@@ -1,0 +1,35 @@
+package dev.buildsamples.client.ui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+class SamplePreviewCameraTest {
+    @Test
+    void dragWrapsYawAndClampsPitchInBothDirections() {
+        var camera = SamplePreviewCamera.DEFAULT.drag(-100, 1_000);
+        assertEquals(325, camera.yaw(), 1e-9);
+        assertEquals(85, camera.pitch());
+        assertEquals(-85, camera.drag(0, -1_000).pitch());
+    }
+
+    @Test
+    void scrollingClampsZoomAndDoesNotChangeTheOrbit() {
+        var camera = SamplePreviewCamera.DEFAULT.scroll(100);
+        assertEquals(4, camera.zoom());
+        assertEquals(0.5, camera.scroll(-100).zoom());
+        assertEquals(SamplePreviewCamera.DEFAULT.yaw(), camera.yaw());
+        assertEquals(SamplePreviewCamera.DEFAULT.pitch(), camera.pitch());
+    }
+
+    @Test
+    void rotationKeepsPitchAndZoomAndFitUsesTheSmallerViewportSide() {
+        var camera = SamplePreviewCamera.DEFAULT.advance(1);
+        assertEquals(65, camera.yaw());
+        assertEquals(SamplePreviewCamera.DEFAULT.pitch(), camera.pitch());
+        assertEquals(SamplePreviewCamera.DEFAULT.zoom(), camera.zoom());
+        assertEquals(camera.fitScale(100, 40, 3, 2, 1), camera.fitScale(40, 100, 3, 2, 1));
+        assertTrue(camera.fitScale(100, 40, 3, 2, 1) > camera.fitScale(100, 40, 30, 2, 1));
+    }
+}
