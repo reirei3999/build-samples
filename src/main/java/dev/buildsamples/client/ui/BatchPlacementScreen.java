@@ -53,7 +53,7 @@ final class BatchPlacementScreen extends Screen {
         var repeat = state.repeatSettings();
         direction = repeat.direction();
         columns = Integer.toString(repeat.countX());
-        rows = Integer.toString(repeat.countZ() == 1 ? 3 : repeat.countZ());
+        rows = Integer.toString(mode != PlacementMode.PLANE && repeat.countZ() == 1 ? 3 : repeat.countZ());
         strideX = Integer.toString(repeat.strideX());
         strideZ = Integer.toString(repeat.strideZ());
         var scatter = state.scatterSettings();
