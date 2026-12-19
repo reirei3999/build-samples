@@ -3,23 +3,33 @@ package dev.buildsamples.network;
 import dev.buildsamples.BuildSamples;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.history.EditHistory;
+import dev.buildsamples.importer.SchematicImporter;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSyncPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SyncSamplesPayload;
 import dev.buildsamples.placement.BuildEdits;
 import dev.buildsamples.placement.SampleCapture;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.swap.ReplacementParser;
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.Commands;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -55,6 +65,26 @@ public final class ServerNetworkHandler {
 
         ServerPlayNetworking.registerGlobalReceiver(HistoryActionPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleHistory(context.player(), payload.redo())));
+
+        ServerPlayNetworking.registerGlobalReceiver(RequestSchematicFilesPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleSchematicFiles(context.player())));
+
+        ServerPlayNetworking.registerGlobalReceiver(ImportSamplePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleImport(context.player(), payload)));
+
+        ServerPlayNetworking.registerGlobalReceiver(RenameSamplePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> updateCustomSamples(context.player(), server -> {
+                    checkManagementPermission(context.player());
+                    BuildSamples.registry().rename(server, payload.sampleId(), payload.newId());
+                    return "Renamed " + payload.sampleId() + " to " + payload.newId();
+                })));
+
+        ServerPlayNetworking.registerGlobalReceiver(DeleteSamplePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> updateCustomSamples(context.player(), server -> {
+                    checkManagementPermission(context.player());
+                    BuildSamples.registry().delete(server, payload.sampleId());
+                    return "Deleted " + payload.sampleId();
+                })));
     }
 
     private static void handleSyncRequest(ServerPlayer player) {
@@ -72,21 +102,29 @@ public final class ServerNetworkHandler {
             return;
         }
         var server = player.level().getServer();
-        var samples = BuildSamples.registry().list(server);
-        var history = BuildSamples.history(server);
-        ServerPlayNetworking.send(player, new SyncSamplesPayload(
-                samples, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
+        var registry = BuildSamples.registry();
+        sendSamples(player, registry.list(server), new CustomSampleIdsPayload(registry.customIds(server)));
     }
 
     public static void broadcastSamples(MinecraftServer server) {
-        var samples = BuildSamples.registry().list(server);
-        var history = BuildSamples.history(server);
+        var registry = BuildSamples.registry();
+        var samples = registry.list(server);
+        var customIds = new CustomSampleIdsPayload(registry.customIds(server));
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (ServerPlayNetworking.canSend(player, SyncSamplesPayload.TYPE)) {
-                ServerPlayNetworking.send(player, new SyncSamplesPayload(
-                        samples, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
+                sendSamples(player, samples, customIds);
             }
         }
+    }
+
+    private static void sendSamples(ServerPlayer player, List<BuildingSample> samples,
+                                    CustomSampleIdsPayload customIds) {
+        if (ServerPlayNetworking.canSend(player, CustomSampleIdsPayload.TYPE)) {
+            ServerPlayNetworking.send(player, customIds);
+        }
+        var history = BuildSamples.history(player.level().getServer());
+        ServerPlayNetworking.send(player, new SyncSamplesPayload(
+                samples, history.undoCount(player.getUUID()), history.redoCount(player.getUUID())));
     }
 
     public static void sendFeedback(ServerPlayer player, boolean success, String message) {
@@ -130,6 +168,57 @@ public final class ServerNetworkHandler {
         }
     }
 
+    private static void handleSchematicFiles(ServerPlayer player) {
+        if (!ServerPlayNetworking.canSend(player, SchematicFilesPayload.TYPE)) {
+            return;
+        }
+        SchematicFilesPayload response;
+        try {
+            BuildSamples.config().checkPermission(player.createCommandSourceStack());
+            response = new SchematicFilesPayload(
+                    SchematicImporter.listFiles(SchematicImporter.defaultDirectory()), "");
+        } catch (IllegalArgumentException e) {
+            response = new SchematicFilesPayload(List.of(), e.getMessage());
+        } catch (IOException e) {
+            response = new SchematicFilesPayload(List.of(), "Could not list the server's schematics folder");
+        }
+        ServerPlayNetworking.send(player, response);
+    }
+
+    private static void handleImport(ServerPlayer player, ImportSamplePayload payload) {
+        updateCustomSamples(player, server -> {
+            var config = BuildSamples.config();
+            config.checkPermission(player.createCommandSourceStack());
+            config.checkDimension(player.level().dimension().identifier());
+            if (payload.sampleId().getPath().isEmpty()) {
+                throw new IllegalArgumentException("Sample name cannot be empty");
+            }
+            var file = SchematicImporter.resolveFile(SchematicImporter.defaultDirectory(), payload.filename());
+            var sample = SchematicImporter.importFile(file, payload.sampleId(), payload.category(), config.maxBlockVolume());
+            BuildSamples.registry().register(server, sample);
+            return "Imported " + sample.id() + " (" + sample.cells().size() + " blocks)";
+        });
+    }
+
+    private static void checkManagementPermission(ServerPlayer player) {
+        if (!Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack())) {
+            throw new IllegalArgumentException("Requires game-master permission");
+        }
+    }
+
+    private static void updateCustomSamples(ServerPlayer player, SampleUpdate update) {
+        try {
+            var server = player.level().getServer();
+            String message = update.apply(server);
+            broadcastSamples(server);
+            sendFeedback(player, true, message);
+        } catch (IllegalArgumentException e) {
+            sendFeedback(player, false, e.getMessage());
+        } catch (IOException e) {
+            sendFeedback(player, false, "Could not read the schematic file");
+        }
+    }
+
     private static void handleHistory(ServerPlayer player, boolean redo) {
         try {
             BuildSamples.config().checkPermission(player.createCommandSourceStack());
@@ -143,5 +232,10 @@ public final class ServerNetworkHandler {
         } catch (IllegalArgumentException e) {
             sendFeedback(player, false, e.getMessage());
         }
+    }
+
+    @FunctionalInterface
+    private interface SampleUpdate {
+        String apply(MinecraftServer server) throws IOException;
     }
 }

@@ -11,7 +11,8 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | 層 | 現行の構成 |
 | --- | --- |
 | コマンド入口 | `BuildSamples` が `SampleCommands` を登録。`/buildsamples` から一覧・プリセット・登録・配置・素材置換・Undo/Redo を操作する。 |
-| サンプルと保存 | `BuildingSample` が12カテゴリ・ブロック状態・役割を表現。`SampleRegistry` は同梱カタログ（57種）と、ワールドに永続化される `WorldSamples` を扱う。 |
+| サンプルと保存 | `BuildingSample` が12カテゴリ・ブロック状態・役割を表現。`SampleRegistry` は同梱カタログ（70種）と、ワールドに永続化される `WorldSamples` を扱う。 |
+| スキーマティック取り込み | `SchematicImporter` が Sponge v2/v3 の `.schem` と旧 MCEdit の `.schematic` を読み込み、`RoleInferrer` が素材置換に使う役割を推定する。 |
 | ワールド編集・履歴 | `SampleCapture` で範囲を採取し、`SampleTransform` と `BuildEdits` で回転・反転・配置・置換を処理する。`EditHistory` がプレイヤー別の Undo/Redo（最大50件）を保持し、`BuildEditEvents.AFTER_EDIT` が成功した編集を通知する。 |
 | 素材・テーマルール | `Replacement`、`ReplacementParser`、`MaterialPresets`、`ThemePresets` がブロック・タグ・役割による置換、木材/石材/ガラス系プリセット、7種のテーマプリセットを扱う。 |
 | クライアント UI・プレビュー | `BuildSamplesClient`、`SampleBrowserScreen`、`GhostPreviewRenderer`、`PreviewHudOverlay`、`ClientNetworkHandler` / `ServerNetworkHandler` がサンプルブラウザ・テーマ/素材ピッカー・ゴーストプレビュー設置・ホットキー・カスタム登録 UI を提供する。 |
@@ -24,9 +25,9 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | --- | --- | --- |
 | Fabric 基盤と内蔵サンプル | 実装済み | [PR #1](https://github.com/reirei3999/build-samples/pull/1) でコマンド基盤と初期サンプル5種を追加。 |
 | 開発状況マップ | 実装済み | [PR #2](https://github.com/reirei3999/build-samples/pull/2) で共同開発者向けの進捗共有メモ（本ファイル）を作成。 |
-| カスタムサンプル登録・インポート | 実装済み | `/buildsamples capture` およびゲーム内 UI のカスタム登録タブ（`C` キーで Pos1/Pos2 指定）、[PR #5](https://github.com/reirei3999/build-samples/pull/5) の WorldEdit `.schem` / `.schematic` インポートからワールドに保存できる。 |
+| カスタムサンプル登録・インポート | 実装済み | `/buildsamples capture` またはゲーム内 UI のカスタム登録タブ（`C` キーで Pos1/Pos2 指定）で採取できる。[PR #5](https://github.com/reirei3999/build-samples/pull/5) で `/buildsamples import` を追加し、サーバーの `config/build_samples/schematics/` に置いた WorldEdit `.schem` / `.schematic` もワールドに登録できる。 |
 | 配置と素材・ブロック置換 | 実装済み | `/buildsamples place` / `swap` およびゲーム内 UI から回転・反転・木材/石材/役割別/テーマ置換ができる。 |
-| SAO 向けサンプルの拡充 | 実装済み | [PR #3](https://github.com/reirei3999/build-samples/pull/3) と [PR #6](https://github.com/reirei3999/build-samples/pull/6) で12カテゴリ・計70種の SAO/中世ファンタジー・建築講座ベースサンプルと7種のテーマプリセット（`theme_*`）を追加。追加分は [README の一覧](README.md#屋根建築講座を参考にしたサンプル)を参照。 |
+| SAO 向けサンプルの拡充 | 実装済み | [PR #3](https://github.com/reirei3999/build-samples/pull/3) で12カテゴリ・計57種に拡充し、7種のテーマプリセット（`theme_*`）を追加。[PR #6](https://github.com/reirei3999/build-samples/pull/6) で屋根・建築講座を参考にした13種を追加し、計70種になった。追加分は [README の一覧](README.md#屋根建築講座を参考にしたサンプル)を参照。 |
 | 直感的な UI とゴーストプレビュー | 実装済み | [PR #4](https://github.com/reirei3999/build-samples/pull/4) でゲーム内サンプルブラウザ UI（12カテゴリ・検索・7種テーマ・素材/部位別ピッカー・カスタム登録）、Fortnite クリエイティブ風のゴーストプレビュー設置、ホットキー、Undo/Redo を追加。 |
 | 建築の試運用と使い方の整備 | 予定 | サンプルの選択・素材変更・ゴースト設置を実運用で試し、使いにくい点と不足するサンプルを Issue にまとめる。 |
 
@@ -40,12 +41,15 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | 開発状況マップ（完了） | — | [PR #2](https://github.com/reirei3999/build-samples/pull/2) |
 | SAO 向けサンプルの拡充（完了） | — | [PR #3](https://github.com/reirei3999/build-samples/pull/3) |
 | 直感的な UI とゴーストプレビュー（完了） | — | [PR #4](https://github.com/reirei3999/build-samples/pull/4) |
+| WorldEdit `.schem` / `.schematic` インポート（完了） | — | [PR #5](https://github.com/reirei3999/build-samples/pull/5) |
+| 屋根・建築講座ベースのサンプル追加（完了） | — | [PR #6](https://github.com/reirei3999/build-samples/pull/6) |
 | 建築の試運用と使い方の整備 | 未割当 | — |
 
 ## 次にやること
 
-1. 実ワールド（シングルプレイまたはテストサーバー）で57種のサンプルとゴーストプレビュー・テーマ置換を試し、不足パーツや操作面の改善点を Issue に記録する。
-2. 必要に応じた追加の SAO 階層テーマ・大型建築サンプル・サンプルのインポート/エクスポート機能を検討する。
+1. 実ワールド（シングルプレイとテストサーバー）で70種のサンプル、ブラウザ UI、ゴーストプレビュー、テーマ置換、Undo/Redo を試し、不足パーツや操作面の改善点を Issue に記録する。
+2. 実際の `.schem` / `.schematic` ファイルで取り込みと素材置換を試し、互換性や使い方の改善点をまとめる。ワールド間での再利用に向けてエクスポート機能を検討する。
+3. 試運用の結果をもとに、追加の SAO 階層テーマと大型建築サンプルを検討する。
 
 ## このマップの更新方法
 
@@ -55,6 +59,6 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 
 ## ビルドと導入
 
-1. JDK 25 を用意し、リポジトリ直下で `./gradlew build` を実行する（Windows は `gradlew.bat build`）。
-2. `build/libs/` の MOD JAR（`-sources.jar` ではないもの）と Fabric API を、Minecraft 26.3 の Fabric サーバーとクライアントの `mods/` に入れる。シングルプレイで試す場合はローカルの Fabric 環境に入れる。
+1. JDK 25 を用意し、リポジトリ直下で `./gradlew clean build` を実行する（Windows は `gradlew.bat clean build`）。GitHub Actions もプッシュ・PR 時に同じビルドを実行し、MOD JAR を成果物として保存する。`v*` タグのプッシュ時には GitHub Releases にも添付する。
+2. [GitHub Releases](https://github.com/reirei3999/build-samples/releases) またはローカルの `build/libs/` から MOD JAR（`-sources.jar` や `-dev.jar` ではないもの）を入手する。Minecraft 26.3 と Java 25 以上、Fabric Loader 0.20.1 以上の環境で、MOD JAR と Minecraft 26.3 対応の Fabric API（0.170.0 以上）を `mods/` に入れる。マルチプレイで UI とゴーストプレビューを使う場合はサーバーとクライアントの両方に入れる。
 3. 起動後に `B` キーでサンプルブラウザを開くか、`/buildsamples list` でサンプルを確認する。ホットキー・コマンド例・権限・制限は [README](README.md) を参照。

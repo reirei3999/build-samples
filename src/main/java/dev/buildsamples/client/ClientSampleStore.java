@@ -3,12 +3,15 @@ package dev.buildsamples.client;
 import dev.buildsamples.BuildSamples;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
+import java.io.IOException;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -20,6 +23,10 @@ public final class ClientSampleStore {
     private static final ClientSampleStore INSTANCE = new ClientSampleStore();
 
     private List<BuildingSample> samples = sortedBuiltIns();
+    private Set<Identifier> customIds = Set.of();
+    private SchematicFilesPayload schematicFiles;
+    private final SampleFavorites favorites = new SampleFavorites(
+            FabricLoader.getInstance().getConfigDir().resolve("build_samples").resolve("favorites.txt"));
     private int undoCount;
     private int redoCount;
     private String feedbackMessage = "";
@@ -42,6 +49,8 @@ public final class ClientSampleStore {
 
     public synchronized void resetToBuiltIns() {
         this.samples = sortedBuiltIns();
+        this.customIds = Set.of();
+        this.schematicFiles = null;
         this.undoCount = 0;
         this.redoCount = 0;
         this.feedbackMessage = "";
@@ -68,14 +77,47 @@ public final class ClientSampleStore {
         return samples;
     }
 
-    public synchronized List<BuildingSample> filter(Category category, String search) {
+    public synchronized List<BuildingSample> filter(Category category, String search, boolean favoritesOnly) {
         String query = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);
         return samples.stream()
                 .filter(sample -> category == null || sample.category() == category)
+                .filter(sample -> !favoritesOnly || isFavorite(sample.id()))
                 .filter(sample -> query.isEmpty()
                         || sample.id().toString().toLowerCase(Locale.ROOT).contains(query)
                         || sample.category().getSerializedName().contains(query))
                 .toList();
+    }
+
+    public synchronized void setCustomIds(List<Identifier> ids) {
+        customIds = Set.copyOf(ids);
+    }
+
+    public synchronized boolean isCustom(Identifier id) {
+        return customIds.contains(id);
+    }
+
+    public synchronized void setSchematicFiles(SchematicFilesPayload files) {
+        schematicFiles = files;
+    }
+
+    public synchronized SchematicFilesPayload schematicFiles() {
+        return schematicFiles;
+    }
+
+    public synchronized boolean isFavorite(Identifier id) {
+        try {
+            return favorites.contains(id);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public synchronized void toggleFavorite(Identifier id) {
+        try {
+            favorites.toggle(id);
+        } catch (IOException e) {
+            showClientNotice(false, "Could not save favorites");
+        }
     }
 
     public synchronized Optional<BuildingSample> find(Identifier id) {

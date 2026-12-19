@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.Replacement;
 import dev.buildsamples.swap.ReplacementParser;
+import java.util.List;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -102,6 +104,82 @@ class GhostPreviewAndMaterialTest {
 
         state.cancelPreview();
         assertFalse(state.isPreviewActive());
+    }
+
+    @Test
+    void layerModesFilterByYAndTheSelectedLayerStaysWithinSampleBounds() {
+        var state = GhostPreviewState.get();
+        var sample = new BuildingSample(Identifier.parse("build_samples:layer_test"), BuildingSample.Category.OTHER,
+                List.of(new BuildingSample.Cell(new BlockPos(0, -2, 0), Blocks.STONE.defaultBlockState(), ""),
+                        new BuildingSample.Cell(new BlockPos(0, 3, 0), Blocks.STONE.defaultBlockState(), "")));
+        state.selectSample(sample, true);
+        try {
+            assertEquals(-2, state.layerY());
+            assertEquals(PreviewLayerMode.ALL, state.layerMode());
+            assertTrue(state.layerMode().includes(67, 62));
+            state.cycleLayerMode();
+            assertEquals(PreviewLayerMode.SINGLE, state.layerMode());
+            assertTrue(state.layerMode().includes(62, 62));
+            assertFalse(state.layerMode().includes(61, 62));
+            assertFalse(state.layerMode().includes(63, 62));
+            state.cycleLayerMode();
+            assertEquals(PreviewLayerMode.UP_TO, state.layerMode());
+            assertTrue(state.layerMode().includes(61, 62));
+            assertTrue(state.layerMode().includes(62, 62));
+            assertFalse(state.layerMode().includes(63, 62));
+            state.cycleLayerMode();
+            assertEquals(PreviewLayerMode.ALL, state.layerMode());
+
+            state.adjustLayer(-1);
+            assertEquals(-2, state.layerY());
+            state.adjustLayer(1);
+            assertEquals(-1, state.layerY());
+            state.adjustLayer(10);
+            assertEquals(3, state.layerY());
+            state.refreshSample(new BuildingSample(sample.id(), sample.category(), sample.cells().subList(0, 1)));
+            assertEquals(-2, state.layerY());
+        } finally {
+            state.cancelPreview();
+            state.selectSample(null, false);
+        }
+    }
+
+    @Test
+    void nudgesMoveTheLockedOriginInWorldAxesAndIgnoreHorizontalInputWhenUnlocked() {
+        var state = GhostPreviewState.get();
+        state.resetTransform();
+        var hit = new BlockPos(16, 64, 16);
+        try {
+            state.nudgeHorizontal(Direction.EAST);
+            var origin = state.computeOrigin(Vec3.ZERO, Vec3.ZERO, hit, Direction.UP);
+            assertEquals(hit.above(), origin);
+            state.toggleLock();
+            state.nudgeHorizontal(Direction.EAST);
+            state.nudgeHorizontal(Direction.NORTH);
+            state.nudgeY(1);
+            assertEquals(origin.offset(1, 1, -1), state.computeOrigin(Vec3.ZERO, Vec3.ZERO, hit, Direction.UP));
+            state.nudgeHorizontal(Direction.WEST);
+            state.nudgeHorizontal(Direction.SOUTH);
+            state.nudgeY(-1);
+            assertEquals(origin, state.computeOrigin(Vec3.ZERO, Vec3.ZERO, hit, Direction.UP));
+            state.toggleLock();
+            state.nudgeY(1);
+            assertEquals(origin.above(), state.computeOrigin(Vec3.ZERO, Vec3.ZERO, hit, Direction.UP));
+        } finally {
+            state.resetTransform();
+        }
+    }
+
+    @Test
+    void conflictRequiresChangingAnExistingNonAirState() {
+        var stone = Blocks.STONE.defaultBlockState();
+        var air = Blocks.AIR.defaultBlockState();
+        var block = new GhostPreviewState.PreviewBlock(BlockPos.ZERO, stone);
+        assertFalse(block.overwrites(air));
+        assertFalse(block.overwrites(Blocks.CAVE_AIR.defaultBlockState()));
+        assertFalse(block.overwrites(stone));
+        assertTrue(block.overwrites(Blocks.DIRT.defaultBlockState()));
+        assertTrue(new GhostPreviewState.PreviewBlock(BlockPos.ZERO, air).overwrites(stone));
     }
 
     @Test
