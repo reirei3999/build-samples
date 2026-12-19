@@ -57,6 +57,28 @@ public final class PreviewHudOverlay {
             String line3 = state.materials().hasAnyOverrides()
                     ? "Mat: " + state.materials().summaryText()
                     : Component.translatable("hud.build_samples.controls").getString();
+            switch (state.placementMode()) {
+                case SINGLE -> { }
+                case LINE, PLANE -> {
+                    var repeat = state.repeatSettings();
+                    line1 = Component.translatable("hud.build_samples.repeat",
+                            Component.translatable(state.placementMode() == GhostPreviewState.PlacementMode.LINE
+                                    ? "screen.build_samples.batch.line" : "screen.build_samples.batch.plane"),
+                            repeat.countX(), repeat.countZ(), repeat.direction().getName(), sample.id().getPath())
+                            .getString() + lockTag;
+                }
+                case SCATTER -> {
+                    var scatter = state.scatterSettings();
+                    line1 = Component.translatable("hud.build_samples.scatter", scatter.count(), scatter.radius(),
+                            scatter.minSpacing(), scatter.seed()).getString() + lockTag;
+                    line2 = Component.translatable("hud.build_samples.scatter_controls", state.gridSnap(), yStr,
+                            store.undoCount(), store.redoCount()).getString();
+                }
+            }
+            String batchError = state.batchError();
+            if (batchError != null) {
+                line3 = batchError;
+            }
             String layer = switch (state.layerMode()) {
                 case ALL -> Component.translatable("hud.build_samples.layer.all").getString();
                 case SINGLE -> Component.translatable("hud.build_samples.layer.single", state.layerY()).getString();
@@ -80,26 +102,30 @@ public final class PreviewHudOverlay {
             graphics.outline(x, y, boxW, boxH, borderColor);
             graphics.text(font, line1, x + 10, y + 5, state.isLocked() ? 0xFFFFDF73 : 0xFF7CE8FF, true);
             graphics.text(font, line2, x + 10, y + 16, 0xFFE2E8F0, true);
-            graphics.text(font, line3, x + 10, y + 27, 0xFF94A3B8, true);
+            graphics.text(font, line3, x + 10, y + 27, batchError == null ? 0xFF94A3B8 : 0xFFFF7A7A, true);
             int overlapX = x + boxW - 10 - font.width(overlap);
             graphics.text(font, truncate(font, layer, overlapX - x - 20), x + 10, y + 38, 0xFFE2E8F0, true);
             graphics.text(font, overlap, overlapX, y + 38, state.overlapCount() > 0 ? 0xFFFF7A7A : 0xFFE2E8F0, true);
         }
 
         // Capture selection badge in top-right when Pos 1 or Pos 2 is set
-        if (state.capturePos1() != null) {
-            BlockPos p1 = state.capturePos1();
-            BlockPos p2 = state.capturePos2();
+        BlockPos p1 = state.capturePos1();
+        BlockPos p2 = state.capturePos2();
+        if (p1 != null || p2 != null) {
+            var selection = state.captureSelection();
             String title = Component.translatable("hud.build_samples.capture_selection").getString();
             String detail;
-            if (p2 == null) {
-                detail = "Pos1: " + p1.toShortString() + "  (Press C for Pos2)";
+            if (selection != null) {
+                title += "  |  " + selection.dimensions();
+                detail = p1.toShortString() + " -> " + p2.toShortString();
+            } else if (p1 != null) {
+                detail = Component.translatable("hud.build_samples.capture_first", p1.toShortString(),
+                        BuildSamplesClient.capturePositionKey()).getString();
             } else {
-                int w = Math.abs(p2.getX() - p1.getX()) + 1;
-                int h = Math.abs(p2.getY() - p1.getY()) + 1;
-                int l = Math.abs(p2.getZ() - p1.getZ()) + 1;
-                detail = p1.toShortString() + " -> " + p2.toShortString() + " (" + w + "x" + h + "x" + l + ")";
+                detail = Component.translatable("hud.build_samples.capture_second", p2.toShortString()).getString();
             }
+            title = truncate(font, title, screenWidth - 32);
+            detail = truncate(font, detail, screenWidth - 32);
             int boxW = Math.max(font.width(title), font.width(detail)) + 16;
             int x = screenWidth - boxW - 8;
             int y = 8;

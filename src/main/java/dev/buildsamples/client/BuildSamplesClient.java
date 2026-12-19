@@ -13,6 +13,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -45,6 +46,8 @@ public final class BuildSamplesClient implements ClientModInitializer {
     private static KeyMapping keyLayerUp;
     private static KeyMapping keyLayerDown;
     private static KeyMapping keyCapturePos;
+    private static KeyMapping keyCaptureExpand;
+    private static KeyMapping keyCaptureShrink;
 
     @Override
     public void onInitializeClient() {
@@ -87,6 +90,10 @@ public final class BuildSamplesClient implements ClientModInitializer {
         keyLayerDown = registerPreviewKey("layer_down", InputConstants.KEY_PAGEDOWN);
         keyCapturePos = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.build_samples.capture_pos", InputConstants.Type.KEYBOARD, InputConstants.KEY_C, CONTROLS_CATEGORY));
+        keyCaptureExpand = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.build_samples.capture_expand", InputConstants.Type.KEYBOARD, InputConstants.KEY_EQUALS, CONTROLS_CATEGORY));
+        keyCaptureShrink = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.build_samples.capture_shrink", InputConstants.Type.KEYBOARD, InputConstants.KEY_MINUS, CONTROLS_CATEGORY));
     }
 
     private static KeyMapping registerPreviewKey(String action, int key) {
@@ -154,10 +161,17 @@ public final class BuildSamplesClient implements ClientModInitializer {
         }
 
         while (keyCapturePos.consumeClick()) {
-            BlockPos target = targetBlockOrFeet(mc);
+            BlockPos target = captureTarget(mc);
             int corner = state.cycleCaptureCorner(target, mc.level.dimension());
             ClientSampleStore.get().showClientNotice(true,
                     "Capture Pos" + corner + " set: " + target.toShortString());
+        }
+
+        while (keyCaptureExpand.consumeClick()) {
+            state.nudgeCaptureSelection(captureFacing(mc), true);
+        }
+        while (keyCaptureShrink.consumeClick()) {
+            state.nudgeCaptureSelection(captureFacing(mc), false);
         }
 
         if (!state.isPreviewActive()) {
@@ -166,6 +180,9 @@ public final class BuildSamplesClient implements ClientModInitializer {
         }
 
         while (keyRotate.consumeClick()) {
+            if (state.placementMode() == GhostPreviewState.PlacementMode.SCATTER) {
+                continue;
+            }
             if (isShiftDown()) {
                 state.rotateCounterClockwise();
             } else {
@@ -176,6 +193,9 @@ public final class BuildSamplesClient implements ClientModInitializer {
         }
 
         while (keyMirror.consumeClick()) {
+            if (state.placementMode() == GhostPreviewState.PlacementMode.SCATTER) {
+                continue;
+            }
             state.cycleMirror();
             ClientSampleStore.get().showClientNotice(true,
                     "Mirror: " + GhostPreviewState.mirrorLabel(state.mirror()));
@@ -244,6 +264,18 @@ public final class BuildSamplesClient implements ClientModInitializer {
             return;
         }
         lastPlaceAtMs = now;
+        if (state.placementMode() != GhostPreviewState.PlacementMode.SINGLE) {
+            var payload = state.renderedPlacement(mc.level);
+            if (payload != null) {
+                ClientNetworkHandler.sendBatchPlacement(payload);
+            } else {
+                String error = state.batchError();
+                ClientSampleStore.get().showClientNotice(false, error == null
+                        ? Component.translatable("screen.build_samples.batch.not_ready").getString()
+                        : error);
+            }
+            return;
+        }
         BlockPos hitBlock = null;
         var hitFace = (net.minecraft.core.Direction) null;
         if (mc.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
@@ -274,11 +306,20 @@ public final class BuildSamplesClient implements ClientModInitializer {
         while (keyCancel.consumeClick()) {}
     }
 
-    private static BlockPos targetBlockOrFeet(Minecraft mc) {
-        if (mc.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
-            return blockHit.getBlockPos();
-        }
-        return mc.player.blockPosition();
+    public static BlockPos captureTarget(Minecraft mc) {
+        var player = mc.player;
+        var camera = mc.getCameraEntity();
+        var hit = (camera == null ? player : camera).pick(player.blockInteractionRange(), 1.0f, false);
+        return CaptureSelection.targetBlockOrFeet(hit, player.blockPosition());
+    }
+
+    public static Direction captureFacing(Minecraft mc) {
+        var camera = mc.getCameraEntity();
+        return Direction.orderedByNearest(camera == null ? mc.player : camera)[0];
+    }
+
+    public static Component capturePositionKey() {
+        return keyCapturePos.getTranslatedKeyMessage();
     }
 
     private static boolean isShiftDown() {
