@@ -28,4 +28,18 @@ class SampleBrowserLayoutTest {
         assertEquals(new RolePickerPage(1, 2, 2, 4, false), RolePickerPage.fit(4, 3, 1));
         assertEquals(new RolePickerPage(0, 1, 0, 4, false), RolePickerPage.fit(4, 4, 0));
     }
+
+    @Test
+    void wideInspectorPairsBulkControlsWhenRolePickerNeedsTheNextRow() {
+        int firstBulkY = 152;
+        int buttonHeight = 18;
+        int rowStep = 20;
+        for (int height = 290; height <= 292; height++) {
+            int maxMiddleY = height - 82;
+            int bulkHeight = maxMiddleY - rowStep - firstBulkY;
+            int bulkRows = SampleBrowserScreen.bulkMaterialRows(false, bulkHeight, buttonHeight, rowStep);
+            assertEquals(height < 292 ? 1 : 2, bulkRows);
+            assertEquals(1, 1 + (maxMiddleY - firstBulkY - bulkRows * rowStep - buttonHeight) / rowStep);
+        }
+    }
 }

@@ -313,51 +313,27 @@ public final class SampleBrowserScreen extends Screen {
             curY += rowStep;
         }
 
-        // Global Wood & Stone pickers (side-by-side when compact, stacked when tall)
-        String woodVal = materials.woodTarget() == null ? "Def" : prettyName(materials.woodTarget());
-        String stoneVal = materials.stoneTarget() == null ? "Def" : prettyName(materials.stoneTarget());
-        if (compact) {
-            if (curY + btnH <= maxGlobalY) {
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.wood").getString() + ":" + woodVal),
-                        btn -> {
-                            materials.setWoodTarget(cycleOption(MaterialPresets.woodFamilies(), materials.woodTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad, curY, halfW, btnH).build());
-
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.stone").getString() + ":" + stoneVal),
-                        btn -> {
-                            materials.setStoneTarget(cycleOption(MaterialPresets.stoneFamilies(), materials.stoneTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad + halfW + 3, curY, halfW, btnH).build());
-                curY += rowStep;
-            }
-        } else {
-            if (curY + btnH <= maxGlobalY) {
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.wood").getString()
-                                + ": " + (materials.woodTarget() == null ? "Default" : prettyName(materials.woodTarget()))),
-                        btn -> {
-                            materials.setWoodTarget(cycleOption(MaterialPresets.woodFamilies(), materials.woodTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad, curY, btnW, btnH).build());
-                curY += rowStep;
-            }
-            if (curY + btnH <= maxGlobalY) {
-                addRenderableWidget(Button.builder(
-                        Component.literal(Component.translatable("screen.build_samples.stone").getString()
-                                + ": " + (materials.stoneTarget() == null ? "Default" : prettyName(materials.stoneTarget()))),
-                        btn -> {
-                            materials.setStoneTarget(cycleOption(MaterialPresets.stoneFamilies(), materials.stoneTarget()));
-                            state.invalidateCache();
-                            rebuildWidgets();
-                        }).bounds(insX + pad, curY, btnW, btnH).build());
-                curY += rowStep;
-            }
+        int bulkRows = bulkMaterialRows(compact, maxGlobalY - curY, btnH, rowStep);
+        if (bulkRows > 0) {
+            boolean stacked = bulkRows == 2;
+            int bulkW = stacked ? btnW : halfW;
+            String defaultValue = stacked ? "Default" : "Def";
+            String woodVal = materials.woodTarget() == null ? defaultValue : prettyName(materials.woodTarget());
+            String stoneVal = materials.stoneTarget() == null ? defaultValue : prettyName(materials.stoneTarget());
+            String woodLabel = Component.translatable("screen.build_samples.wood").getString() + ": " + woodVal;
+            String stoneLabel = Component.translatable("screen.build_samples.stone").getString() + ": " + stoneVal;
+            addRenderableWidget(Button.builder(Component.literal(truncate(woodLabel, bulkW - 8)), btn -> {
+                materials.setWoodTarget(cycleOption(MaterialPresets.woodFamilies(), materials.woodTarget()));
+                state.invalidateCache();
+                rebuildWidgets();
+            }).bounds(insX + pad, curY, bulkW, btnH).build());
+            addRenderableWidget(Button.builder(Component.literal(truncate(stoneLabel, bulkW - 8)), btn -> {
+                materials.setStoneTarget(cycleOption(MaterialPresets.stoneFamilies(), materials.stoneTarget()));
+                state.invalidateCache();
+                rebuildWidgets();
+            }).bounds(insX + pad + (stacked ? 0 : halfW + 3), curY + (stacked ? rowStep : 0),
+                    bulkW, btnH).build());
+            curY += bulkRows * rowStep;
         }
 
         // Role-specific independent material pickers (@roof, @wall, @floor, @window, etc.)
@@ -439,6 +415,13 @@ public final class SampleBrowserScreen extends Screen {
                     btn -> startPreviewAndClose())
                     .bounds(insX + pad, actionY, btnW, actionH).build()).active = inspectedSample != null;
         }
+    }
+
+    static int bulkMaterialRows(boolean compact, int availableHeight, int buttonHeight, int rowStep) {
+        if (availableHeight < buttonHeight) {
+            return 0;
+        }
+        return !compact && availableHeight >= buttonHeight + rowStep ? 2 : 1;
     }
 
     record RolePickerPage(int index, int total, int from, int to, boolean sharedRow) {
