@@ -45,6 +45,11 @@ final class TofuRoof {
             case "build_samples:gabled_dormer_roof" -> isUnmodifiedBuiltIn(donor)
                     ? new Gable(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB).build(true)
                     : fitColumns(spec, donor);
+            case "build_samples:shallow_shed_roof" -> isUnmodifiedBuiltIn(donor)
+                    ? shed(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB, true)
+                    : fitColumns(spec, donor);
+            case "build_samples:market_lean_to_roof" -> isUnmodifiedBuiltIn(donor)
+                    ? shed(spec, Blocks.SPRUCE_STAIRS, Blocks.SPRUCE_SLAB, false) : fitColumns(spec, donor);
             default -> fitColumns(spec, donor);
         };
     }
@@ -197,6 +202,59 @@ final class TofuRoof {
 
     private static final class Column {
         private final TreeMap<Integer, Cell> cells = new TreeMap<>();
+    }
+
+    private static List<Cell> shed(Spec spec, Block stairs, Block slabs, boolean highAtMin) {
+        boolean acrossX = spec.width() <= spec.depth();
+        int across = Math.min(spec.width(), spec.depth());
+        int along = Math.max(spec.width(), spec.depth());
+        int run = across + 2 * OVERHANG - 1;
+        int rise = Math.min(8, run);
+        int eave = spec.eaveY() + 1;
+        var upslope = acrossX ? Direction.EAST : Direction.SOUTH;
+        if (highAtMin) {
+            upslope = upslope.getOpposite();
+        }
+        var stair = stairs.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, upslope);
+        var slab = slabs.defaultBlockState();
+        var soffit = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
+        var fullCourse = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        var highBeam = TofuHousePattern.TIMBER.setValue(BlockStateProperties.AXIS,
+                acrossX ? Direction.Axis.Z : Direction.Axis.X);
+        var cells = new ArrayList<Cell>();
+        for (int step = 0; step <= run; step++) {
+            int cross = (highAtMin ? run - step : step) - OVERHANG;
+            int halfRise = step * rise / run;
+            int y = eave + halfRise / 2;
+            boolean full = halfRise % 2 != 0;
+            boolean nextRises = step < run && (step + 1) * rise / run > halfRise;
+            var skin = full ? fullCourse : nextRises ? stair : slab;
+            boolean overhang = cross == -OVERHANG || cross == across - 1 + OVERHANG;
+            boolean highWall = cross == (highAtMin ? 0 : across - 1);
+            for (int line = -OVERHANG; line < along + OVERHANG; line++) {
+                var pos = acrossX ? new BlockPos(cross, y, line) : new BlockPos(line, y, cross);
+                boolean wall = !overhang && line >= 0 && line < along
+                        && (line == 0 || line == along - 1 || cross == 0 || cross == across - 1);
+                if (wall) {
+                    boolean post = highWall ? shedPost(line, along - 1) : shedPost(cross, across - 1);
+                    for (int fill = eave; fill < y; fill++) {
+                        boolean cap = fill == y - 1;
+                        var state = highWall && cap ? highBeam : post ? TofuHousePattern.TIMBER : TofuHousePattern.INFILL;
+                        String part = !cap && post ? "frame" : HouseComposer.ROOF_SEAL_PART;
+                        String role = cap ? part : post ? "frame" : "wall";
+                        cells.add(new Cell(pos.atY(fill), state, role, part));
+                    }
+                } else if (!full && y > eave) {
+                    cells.add(new Cell(pos.below(), soffit, PART, PART));
+                }
+                cells.add(new Cell(pos, skin, PART, PART));
+            }
+        }
+        return cells;
+    }
+
+    private static boolean shedPost(int index, int end) {
+        return index == end || index % Math.ceilDiv(end, Math.ceilDiv(end, 4)) == 0;
     }
 
     private static final class Gable {
