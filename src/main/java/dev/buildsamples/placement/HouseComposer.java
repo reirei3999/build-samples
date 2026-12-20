@@ -87,8 +87,16 @@ public final class HouseComposer {
     }
 
     public static List<String> parts(BuildingSample sample) {
-        return withParts(sample).cells().stream().map(Cell::part).filter(HouseComposer::isSwappablePart)
+        return withParts(sample).cells().stream().map(HouseComposer::slotPart).filter(HouseComposer::isSwappablePart)
                 .distinct().sorted().toList();
+    }
+
+    static boolean isRoofFramePart(String part) {
+        return part.equals("frame") || part.equals("timber");
+    }
+
+    private static String slotPart(Cell cell) {
+        return isRoofFramePart(cell.part()) ? "roof" : cell.part();
     }
 
     private static boolean isSwappablePart(String part) {
@@ -123,15 +131,17 @@ public final class HouseComposer {
     }
 
     public static BuildingSample compose(Draft draft, Function<Identifier, BuildingSample> find) {
-        var base = withParts(draft.tofuSpec().map(TofuHousePattern::generate)
+        var tofuSpec = draft.tofuSpec();
+        var base = withParts(tofuSpec.map(TofuHousePattern::generate)
                 .orElseGet(() -> find.apply(draft.base())));
         if (draft.selections().size() > MAX_SELECTIONS) {
             throw new IllegalArgumentException("Too many house part selections");
         }
         var slots = new LinkedHashMap<String, List<Cell>>();
         for (Cell cell : base.cells()) {
-            if (isSwappablePart(cell.part())) {
-                slots.computeIfAbsent(cell.part(), ignored -> new ArrayList<>()).add(cell);
+            String part = slotPart(cell);
+            if (isSwappablePart(part)) {
+                slots.computeIfAbsent(part, ignored -> new ArrayList<>()).add(cell);
             }
         }
         if (slots.isEmpty()) {
@@ -152,7 +162,7 @@ public final class HouseComposer {
         }
         var result = new LinkedHashMap<BlockPos, Cell>();
         for (Cell cell : base.cells()) {
-            if (!donors.containsKey(cell.part())) {
+            if (!donors.containsKey(slotPart(cell))) {
                 result.put(cell.offset(), cell);
             }
         }
@@ -160,13 +170,28 @@ public final class HouseComposer {
             var target = slots.get(part);
             var donor = donors.get(part);
             switch (donor.category()) {
-                case ROOF, FLOOR -> fitHorizontal(result, part, target, donor);
+                case ROOF -> {
+                    if (tofuSpec.isPresent()) {
+                        for (var cell : TofuRoof.fit(tofuSpec.orElseThrow(), donor)) {
+                            add(result, cell.part(), cell.offset(), cell);
+                        }
+                    } else {
+                        fitHorizontal(result, part, target, donor);
+                    }
+                }
+                case FLOOR -> fitHorizontal(result, part, target, donor);
                 case WALL, WINDOW -> fitFace(result, part, target, donor);
                 default -> throw new IllegalArgumentException("Invalid house donor: " + donor.id());
             }
+            if (tofuSpec.isPresent() && donor.category() != Category.ROOF) {
+                for (Cell cell : target) {
+                    result.compute(cell.offset(), (pos, fitted) ->
+                            fitted == null || fitted.state().isAir() ? cell : fitted);
+                }
+            }
         });
         if (draft.roofDetails().enabled()) {
-            RoofDetailPlacement.add(result, draft.roofDetails());
+            RoofDetailPlacement.add(result, draft.roofDetails(), tofuSpec);
         }
         return new BuildingSample(base.id(), base.category(), List.copyOf(result.values()))
                 .validate().getOrThrow(IllegalArgumentException::new);

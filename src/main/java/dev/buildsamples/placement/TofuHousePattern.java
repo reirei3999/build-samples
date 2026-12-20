@@ -5,12 +5,17 @@ import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.api.BuildingSample.Cell;
 import java.util.ArrayList;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 public final class TofuHousePattern {
     public static final Identifier ID = Identifier.fromNamespaceAndPath("build_samples", "tofu_house");
+    static final BlockState INFILL = Blocks.CALCITE.defaultBlockState();
+    static final BlockState TIMBER = Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState();
 
     private TofuHousePattern() {}
 
@@ -54,56 +59,98 @@ public final class TofuHousePattern {
         public String floorPart(int story) {
             return "floor_" + story * floorHeight;
         }
+
+        int eaveY() {
+            return floors * floorHeight;
+        }
     }
 
     public static BuildingSample generate(Spec spec) {
         var cells = new ArrayList<Cell>();
-        var planks = Blocks.OAK_PLANKS.defaultBlockState();
-        var walls = Blocks.SMOOTH_STONE.defaultBlockState();
-        var glass = Blocks.GLASS.defaultBlockState();
-        var air = Blocks.AIR.defaultBlockState();
         int lastX = spec.width() - 1;
         int lastZ = spec.depth() - 1;
+        int entrance = lastX / 2;
         for (int story = 0; story < spec.floors(); story++) {
             int baseY = story * spec.floorHeight();
-            addLayer(cells, spec, baseY, planks, "floor", spec.floorPart(story));
+            addFloor(cells, spec, story);
             for (int y = 1; y < spec.floorHeight(); y++) {
                 for (int x = 0; x <= lastX; x++) {
-                    boolean window = y == spec.floorHeight() / 2 && centered(x, lastX);
-                    addFacade(cells, x, baseY + y, 0, "north", window, walls, glass);
-                    if (story == 0 && y <= 2 && x == lastX / 2) {
-                        cells.add(new Cell(new BlockPos(x, y, lastZ), air, "door", ""));
+                    if (x == 0 || x == lastX) {
+                        cells.add(new Cell(new BlockPos(x, baseY + y, 0), TIMBER, "pillar"));
+                        cells.add(new Cell(new BlockPos(x, baseY + y, lastZ), TIMBER, "pillar"));
                     } else {
-                        boolean southWindow = story == 0 ? y == spec.floorHeight() / 2 && x == lastX / 2 + 1 : window;
-                        addFacade(cells, x, baseY + y, lastZ, "south", southWindow, walls, glass);
+                        boolean window = windowHeight(y, spec) && windowBay(x, lastX);
+                        addFacade(cells, x, baseY + y, 0, "north", window);
+                        if (story == 0 && y <= 2 && x == entrance) {
+                            var door = Blocks.SPRUCE_DOOR.defaultBlockState()
+                                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH)
+                                    .setValue(BlockStateProperties.DOUBLE_BLOCK_HALF,
+                                            y == 1 ? DoubleBlockHalf.LOWER : DoubleBlockHalf.UPPER);
+                            cells.add(new Cell(new BlockPos(x, y, lastZ), door, "door"));
+                        } else {
+                            boolean southWindow = story == 0
+                                    ? windowHeight(y, spec) && Math.min(x, lastX - x) == Math.max(1, lastX / 4)
+                                    : window;
+                            addFacade(cells, x, baseY + y, lastZ, "south", southWindow);
+                        }
                     }
                 }
                 for (int z = 1; z < lastZ; z++) {
-                    boolean window = y == spec.floorHeight() / 2 && centered(z, lastZ);
-                    addFacade(cells, 0, baseY + y, z, "west", window, walls, glass);
-                    addFacade(cells, lastX, baseY + y, z, "east", window, walls, glass);
+                    boolean window = windowHeight(y, spec) && windowBay(z, lastZ);
+                    addFacade(cells, 0, baseY + y, z, "west", window);
+                    addFacade(cells, lastX, baseY + y, z, "east", window);
                 }
             }
         }
-        addLayer(cells, spec, spec.floors() * spec.floorHeight(), planks, "roof", "roof");
+        for (int z = 0; z <= lastZ; z++) {
+            for (int x = 0; x <= lastX; x++) {
+                if (x == 0 || x == lastX || z == 0 || z == lastZ) {
+                    cells.add(new Cell(new BlockPos(x, spec.eaveY(), z), beam(z, lastZ), "trim"));
+                }
+            }
+        }
+        cells.add(new Cell(new BlockPos(entrance, 0, spec.depth()), Blocks.STONE_BRICK_STAIRS.defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH), "stair"));
+        for (int x = entrance - 1; x <= entrance + 1; x++) {
+            for (int z = spec.depth(); z <= spec.depth() + 1; z++) {
+                cells.add(new Cell(new BlockPos(x, 3, z), Blocks.SPRUCE_SLAB.defaultBlockState(), "trim"));
+            }
+        }
+        cells.addAll(TofuRoof.gable(spec));
         return new BuildingSample(ID, Category.OTHER, cells).validate().getOrThrow(IllegalArgumentException::new);
     }
 
-    private static boolean centered(int coordinate, int last) {
-        return coordinate == last / 2 || coordinate == (last + 1) / 2;
+    private static boolean windowHeight(int y, Spec spec) {
+        return y == spec.floorHeight() / 2 || spec.floorHeight() >= 5 && y == spec.floorHeight() / 2 + 1;
     }
 
-    private static void addLayer(ArrayList<Cell> cells, Spec spec, int y, BlockState state, String role, String part) {
+    private static boolean windowBay(int coordinate, int last) {
+        int inset = Math.min(coordinate, last - coordinate);
+        return last < 8 ? inset == last / 2 : inset == last / 4 || inset == last / 4 + 1;
+    }
+
+    private static BlockState beam(int z, int lastZ) {
+        return TIMBER.setValue(BlockStateProperties.AXIS, z == 0 || z == lastZ ? Direction.Axis.X : Direction.Axis.Z);
+    }
+
+    private static void addFloor(ArrayList<Cell> cells, Spec spec, int story) {
+        int y = story * spec.floorHeight();
         for (int z = 0; z < spec.depth(); z++) {
             for (int x = 0; x < spec.width(); x++) {
-                cells.add(new Cell(new BlockPos(x, y, z), state, role, part));
+                var pos = new BlockPos(x, y, z);
+                if (x == 0 || z == 0 || x == spec.width() - 1 || z == spec.depth() - 1) {
+                    var state = story == 0 ? Blocks.STONE_BRICKS.defaultBlockState() : beam(z, spec.depth() - 1);
+                    cells.add(new Cell(pos, state, "trim"));
+                } else {
+                    cells.add(new Cell(pos, Blocks.SPRUCE_PLANKS.defaultBlockState(), "floor", spec.floorPart(story)));
+                }
             }
         }
     }
 
-    private static void addFacade(ArrayList<Cell> cells, int x, int y, int z, String face, boolean window,
-                                  BlockState walls, BlockState glass) {
+    private static void addFacade(ArrayList<Cell> cells, int x, int y, int z, String face, boolean window) {
         String role = window ? "window" : "wall";
-        cells.add(new Cell(new BlockPos(x, y, z), window ? glass : walls, role, role + "_" + face));
+        var state = window ? Blocks.GLASS.defaultBlockState() : INFILL;
+        cells.add(new Cell(new BlockPos(x, y, z), state, role, role + "_" + face));
     }
 }

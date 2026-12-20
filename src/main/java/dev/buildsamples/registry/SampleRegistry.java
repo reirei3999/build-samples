@@ -55,6 +55,10 @@ public final class SampleRegistry {
         return builtIns.values();
     }
 
+    public Optional<BuildingSample> findBuiltIn(Identifier id) {
+        return Optional.ofNullable(builtIns.get(id));
+    }
+
     public List<BuildingSample> list(MinecraftServer server) {
         return listForWorld(WorldSamples.get(server));
     }
