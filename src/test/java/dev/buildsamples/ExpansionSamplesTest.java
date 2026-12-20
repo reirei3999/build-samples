@@ -23,9 +23,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -58,13 +62,38 @@ class ExpansionSamplesTest {
     @Test
     void allMuseSamplesAreRegisteredWithValidCells() {
         assertEquals(80, expansion.size());
-        assertEquals(6115, expansion.stream().mapToInt(sample -> sample.cells().size()).sum());
+        assertEquals(6144, expansion.stream().mapToInt(sample -> sample.cells().size()).sum());
         assertEquals(Map.of(Category.GATE, 8L, Category.TOWER, 8L, Category.ARCH, 8L, Category.BALCONY, 8L,
                         Category.STAIR, 8L, Category.PLANT, 16L, Category.PROP, 24L),
                 expansion.stream().collect(Collectors.groupingBy(BuildingSample::category, Collectors.counting())));
         for (var sample : expansion) {
             assertTrue(sample.cells().stream().noneMatch(cell -> cell.state().isAir()), sample.id().toString());
         }
+    }
+
+    @Test
+    void openWaterHasABottomAndBanksWithinTheSample() {
+        for (var sample : expansion) {
+            var blocks = blocks(sample);
+            for (var cell : sample.cells()) {
+                if (!cell.state().is(Blocks.WATER)) {
+                    continue;
+                }
+                for (var direction : Direction.values()) {
+                    if (direction == Direction.UP) {
+                        continue;
+                    }
+                    var neighbor = blocks.get(cell.offset().relative(direction));
+                    assertTrue(neighbor != null && (neighbor.is(Blocks.WATER)
+                                    || neighbor.blocksMotion() && !(neighbor.getBlock() instanceof LiquidBlockContainer)),
+                            sample.id() + " water at " + cell.offset() + " is open toward " + direction);
+                }
+            }
+        }
+    }
+
+    private static Map<BlockPos, BlockState> blocks(BuildingSample sample) {
+        return sample.cells().stream().collect(Collectors.toMap(BuildingSample.Cell::offset, BuildingSample.Cell::state));
     }
 
     @Test
