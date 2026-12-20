@@ -11,7 +11,7 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | 層 | 現行の構成 |
 | --- | --- |
 | コマンド入口 | `BuildSamples` が `SampleCommands` を登録。`/buildsamples` から一覧・プリセット・登録・配置・素材置換・Undo/Redo を操作する。 |
-| サンプルと保存 | `BuildingSample` が12カテゴリ・ブロック状態・役割を表現。`SampleRegistry` は同梱カタログ（70種）と、ワールドに永続化される `WorldSamples` を扱う。 |
+| サンプルと保存 | `BuildingSample` が13カテゴリ・ブロック状態・役割を表現。`SampleRegistry` は同梱カタログ（192種）と、ワールドに永続化される `WorldSamples` を扱う。 |
 | スキーマティック取り込み | `SchematicImporter` が Sponge v2/v3 の `.schem` と旧 MCEdit の `.schematic` を読み込み、`RoleInferrer` が素材置換に使う役割を推定する。 |
 | ワールド編集・履歴 | `SampleCapture` で範囲を採取し、`SampleTransform` と `BuildEdits` で回転・反転・配置・置換を処理する。`EditHistory` がプレイヤー別の Undo/Redo（最大50件）を保持し、`BuildEditEvents.AFTER_EDIT` が成功した編集を通知する。 |
 | 素材・テーマルール | `Replacement`、`ReplacementParser`、`MaterialPresets`、`ThemePresets` がブロック・タグ・役割による置換、木材/石材/ガラス系プリセット、7種のテーマプリセットを扱う。 |
@@ -49,7 +49,8 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | テーマ切り替え時の手動素材の保持 | 実装済み | [PR #27](https://github.com/reirei3999/build-samples/pull/27) で、テーマを切り替えても手動で指定した素材を優先するように修正。 |
 | サイズを調整できる豆腐建築 | 実装済み | [PR #28](https://github.com/reirei3999/build-samples/pull/28) で、幅・奥行き・階の高さ・階数を調整し、壁・屋根・窓・床のパーツを差し替えられる豆腐建築を家の合成に追加。 |
 | v0.5.0 リリース | 実装済み | [v0.5.0](https://github.com/reirei3999/build-samples/releases/tag/v0.5.0) にテーマ切り替え時の手動素材の保持と、サイズを調整できる豆腐建築を収録。 |
-| v0.6.0 リリース | 準備中 | [PR #30](https://github.com/reirei3999/build-samples/pull/30) の煙突・屋根裏の窓（ドーマー）の切り替えと配置設定、および [PR #31](https://github.com/reirei3999/build-samples/pull/31) の `新規ワールド.zip` から取り込んだ編集済みサンプル 32 件（全 7 テーマ向けに素材ロールを補正）を収録。 |
+| v0.6.0 リリース | 実装済み | [v0.6.0](https://github.com/reirei3999/build-samples/releases/tag/v0.6.0) に [PR #30](https://github.com/reirei3999/build-samples/pull/30) の煙突・屋根裏の窓（ドーマー）の切り替えと配置設定、および [PR #31](https://github.com/reirei3999/build-samples/pull/31) の `新規ワールド.zip` から取り込んだ編集済みサンプル 32 件（全 7 テーマ向けに素材ロールを補正）を収録。 |
+| v0.7.0 リリース | 準備中 | Muse 製のサンプル 80 件を追加し、同梱サンプルは計 192 件に（[PR #33](https://github.com/reirei3999/build-samples/pull/33)）。豆腐建築の屋根の隙間と外観を改善し（[PR #34](https://github.com/reirei3999/build-samples/pull/34)）、軒と壁上端の角を塞ぎ（[PR #35](https://github.com/reirei3999/build-samples/pull/35)）、2 種の片流れ屋根を穴のない一枚の勾配面に再構築（[PR #36](https://github.com/reirei3999/build-samples/pull/36)）。 |
 | 建築の試運用と使い方の整備 | 予定 | サンプルの選択・素材変更・ゴースト設置を実運用で試し、使いにくい点と不足するサンプルを Issue にまとめる。 |
 
 ## 担当と関連リンク
@@ -68,7 +69,7 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 
 ## 次にやること
 
-1. 実ワールド（シングルプレイとテストサーバー）で112種のサンプル、ブラウザ UI、ゴーストプレビュー、テーマ置換、Undo/Redo を試し、不足パーツや操作面の改善点を Issue に記録する。
+1. 実ワールド（シングルプレイとテストサーバー）で192種のサンプル、ブラウザ UI、ゴーストプレビュー、テーマ置換、Undo/Redo を試し、不足パーツや操作面の改善点を Issue に記録する。
 2. 実際の `.schem` / `.schematic` ファイルで取り込みと素材置換を試し、互換性や使い方の改善点をまとめる。ワールド間での再利用に向けてエクスポート機能を検討する。
 3. 試運用の結果をもとに、追加の SAO 階層テーマと大型建築サンプルを検討する。
 
