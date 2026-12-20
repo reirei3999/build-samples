@@ -159,6 +159,21 @@ class TofuHousePatternTest {
     }
 
     @Test
+    void editedBundledGablesKeepTheDonorBlocksAndCloseTheEnvelope() {
+        var spec = Spec.DEFAULT;
+        for (var name : List.of("brick_step_gable_roof", "gabled_dormer_roof")) {
+            var donor = bundledRoof(name);
+            var edited = new BuildingSample(donor.id(), donor.category(), donor.cells().stream()
+                    .map(cell -> cell.role().equals("roof")
+                            ? new Cell(cell.offset(), Blocks.GOLD_BLOCK.defaultBlockState(), cell.role(), cell.part())
+                            : cell).toList());
+            var sample = withRoof(spec, edited);
+            assertTrue(cells(sample, "roof").stream().anyMatch(cell -> cell.state().is(Blocks.GOLD_BLOCK)));
+            assertEnvelope(sample, spec, name);
+        }
+    }
+
+    @Test
     void dormerGableUsesTheHousePaletteAndAContinuousTileSkin() {
         var spec = Spec.DEFAULT;
         var sample = withRoof(spec, "gabled_dormer_roof");
@@ -171,10 +186,16 @@ class TofuHousePatternTest {
     }
 
     private static BuildingSample withRoof(Spec spec, String name) {
-        var donorId = Identifier.fromNamespaceAndPath("build_samples", name);
-        var donor = SampleRegistry.loadBuiltIns().builtIns().stream().filter(sample -> sample.id().equals(donorId))
-                .findFirst().orElseThrow();
-        return HouseComposer.compose(new Draft(TofuHousePattern.ID, List.of(new Selection("roof", donorId)),
+        return withRoof(spec, bundledRoof(name));
+    }
+
+    private static BuildingSample bundledRoof(String name) {
+        return SampleRegistry.loadBuiltIns().findBuiltIn(Identifier.fromNamespaceAndPath("build_samples", name))
+                .orElseThrow();
+    }
+
+    private static BuildingSample withRoof(Spec spec, BuildingSample donor) {
+        return HouseComposer.compose(new Draft(TofuHousePattern.ID, List.of(new Selection("roof", donor.id())),
                 Optional.of(spec)), ignored -> donor);
     }
 

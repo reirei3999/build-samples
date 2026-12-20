@@ -1,5 +1,6 @@
 package dev.buildsamples.placement;
 
+import dev.buildsamples.BuildSamples;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Cell;
 import dev.buildsamples.placement.TofuHousePattern.Spec;
@@ -39,12 +40,17 @@ final class TofuRoof {
 
     static List<Cell> fit(Spec spec, BuildingSample donor) {
         return switch (donor.id().toString()) {
-            case "build_samples:brick_step_gable_roof" ->
-                    new Gable(spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB).build(false);
-            case "build_samples:gabled_dormer_roof" ->
-                    new Gable(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB).build(true);
+            case "build_samples:brick_step_gable_roof" -> isUnmodifiedBuiltIn(donor)
+                    ? new Gable(spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB).build(false) : fitColumns(spec, donor);
+            case "build_samples:gabled_dormer_roof" -> isUnmodifiedBuiltIn(donor)
+                    ? new Gable(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB).build(true)
+                    : fitColumns(spec, donor);
             default -> fitColumns(spec, donor);
         };
+    }
+
+    private static boolean isUnmodifiedBuiltIn(BuildingSample donor) {
+        return BuildSamples.registry().findBuiltIn(donor.id()).filter(donor::equals).isPresent();
     }
 
     private static List<Cell> fitColumns(Spec spec, BuildingSample donor) {
