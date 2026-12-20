@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
@@ -26,9 +27,13 @@ public final class HouseComposer {
 
     public record Selection(String part, Identifier donor) {}
 
-    public record Draft(Identifier base, List<Selection> selections) {
+    public record Draft(Identifier base, List<Selection> selections, Optional<TofuHousePattern.Spec> tofuSpec) {
         public Draft {
             selections = List.copyOf(selections);
+        }
+
+        public Draft(Identifier base, List<Selection> selections) {
+            this(base, selections, Optional.empty());
         }
     }
 
@@ -112,7 +117,8 @@ public final class HouseComposer {
     }
 
     public static BuildingSample compose(Draft draft, Function<Identifier, BuildingSample> find) {
-        var base = withParts(find.apply(draft.base()));
+        var base = withParts(draft.tofuSpec().map(TofuHousePattern::generate)
+                .orElseGet(() -> find.apply(draft.base())));
         if (draft.selections().size() > MAX_SELECTIONS) {
             throw new IllegalArgumentException("Too many house part selections");
         }

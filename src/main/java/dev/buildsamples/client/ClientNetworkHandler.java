@@ -53,8 +53,10 @@ public final class ClientNetworkHandler {
                     var draft = state.composition();
                     if (draft != null) {
                         var base = store.find(draft.base());
-                        if (base.isEmpty() || draft.selections().stream()
-                                .anyMatch(selection -> store.find(selection.donor()).isEmpty())) {
+                        boolean missingBase = draft.tofuSpec().isEmpty() && base.isEmpty();
+                        boolean missingDonor = draft.selections().stream()
+                                .anyMatch(selection -> store.find(selection.donor()).isEmpty());
+                        if (missingBase || missingDonor) {
                             state.cancelPreview();
                             state.selectSample(base.orElseGet(() -> store.all().stream().findFirst().orElse(null)), false);
                         }
@@ -153,7 +155,7 @@ public final class ClientNetworkHandler {
                                  List<String> ruleTokens) {
         if (draft != null) {
             sendComposition(new CompositionPayload(new PlaceSamplePayload(draft.base(), origin, rotation, mirror, ruleTokens),
-                    draft.selections(), Optional.empty()));
+                    draft.selections(), Optional.empty(), draft.tofuSpec()));
             return;
         }
         if (ClientPlayNetworking.canSend(PlaceSamplePayload.TYPE)) {
@@ -190,7 +192,7 @@ public final class ClientNetworkHandler {
     public static boolean sendSaveComposition(Draft draft, Identifier id, List<String> ruleTokens) {
         return sendComposition(new CompositionPayload(
                 new PlaceSamplePayload(draft.base(), BlockPos.ZERO, Rotation.NONE, Mirror.NONE, ruleTokens),
-                draft.selections(), Optional.of(id)));
+                draft.selections(), Optional.of(id), draft.tofuSpec()));
     }
 
     private static boolean sendComposition(CompositionPayload payload) {

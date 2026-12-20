@@ -1,0 +1,130 @@
+package dev.buildsamples.placement;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import com.mojang.serialization.JsonOps;
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.api.BuildingSample.Cell;
+import dev.buildsamples.placement.HouseComposer.Draft;
+import dev.buildsamples.placement.HouseComposer.Selection;
+import dev.buildsamples.placement.TofuHousePattern.Spec;
+import dev.buildsamples.swap.ReplacementParser;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class TofuHousePatternTest {
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test
+    void generatesEnclosedLayersWithSwappableFacesAndAnEntrance() {
+        var spec = new Spec(8, 5, 4, 2);
+        var sample = TofuHousePattern.generate(spec);
+        assertEquals(TofuHousePattern.ID, sample.id());
+        assertEquals(Category.OTHER, sample.category());
+        assertEquals(Set.of("floor_0", "floor_4", "roof", "wall_north", "wall_south", "wall_east", "wall_west",
+                "window_north", "window_south", "window_east", "window_west"), Set.copyOf(HouseComposer.parts(sample)));
+        for (String layer : List.of("floor_0", "floor_4", "roof")) {
+            assertEquals(40, cells(sample, layer).size());
+        }
+        assertEquals(7, sample.cells().stream().mapToInt(cell -> cell.offset().getX()).max().orElseThrow());
+        assertEquals(4, sample.cells().stream().mapToInt(cell -> cell.offset().getZ()).max().orElseThrow());
+        assertEquals(8, sample.cells().stream().mapToInt(cell -> cell.offset().getY()).max().orElseThrow());
+        assertEquals(Set.of(new BlockPos(3, 2, 0), new BlockPos(4, 2, 0), new BlockPos(3, 6, 0), new BlockPos(4, 6, 0)),
+                cells(sample, "window_north").stream().map(Cell::offset).collect(Collectors.toSet()));
+        assertEquals(Set.of(new BlockPos(3, 1, 4), new BlockPos(3, 2, 4)),
+                sample.cells().stream().filter(cell -> cell.role().equals("door") && cell.state().isAir())
+                        .map(Cell::offset).collect(Collectors.toSet()));
+        assertEquals(sample, sample.validate().getOrThrow());
+    }
+
+    @Test
+    void validatesAndClampsSizeBounds() {
+        assertThrows(IllegalArgumentException.class, () -> new Spec(4, 7, 4, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Spec(7, 18, 4, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Spec(7, 7, 2, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Spec(7, 7, 4, 4));
+        var largest = Spec.DEFAULT.withWidth(99).withDepth(99).withFloorHeight(99).withFloors(99);
+        var smallest = Spec.DEFAULT.withWidth(0).withDepth(0).withFloorHeight(0).withFloors(0);
+        assertEquals(new Spec(17, 17, 6, 3), largest);
+        assertEquals(new Spec(5, 5, 3, 1), smallest);
+        assertTrue(TofuHousePattern.generate(largest).cells().size() <= BuildingSample.MAX_CELLS);
+        assertTrue(HouseComposer.parts(TofuHousePattern.generate(smallest)).contains("window_south"));
+    }
+
+    @Test
+    void composesAndBakesAllFourDonorCategories() {
+        var spec = new Spec(8, 5, 4, 2);
+        var base = TofuHousePattern.generate(spec);
+        var roof = donor(Category.ROOF, Blocks.DEEPSLATE_TILES);
+        var floor = donor(Category.FLOOR, Blocks.BIRCH_PLANKS);
+        var wall = donor(Category.WALL, Blocks.BRICKS);
+        var window = donor(Category.WINDOW, Blocks.GLASS_PANE);
+        var donors = Map.of(roof.id(), roof, floor.id(), floor, wall.id(), wall, window.id(), window);
+        var swaps = List.of(new Selection("roof", roof.id()), new Selection("floor_4", floor.id()),
+                new Selection("wall_east", wall.id()), new Selection("window_north", window.id()));
+        var composed = HouseComposer.compose(new Draft(base.id(), swaps, Optional.of(spec)), donors::get);
+
+        assertFittedPart(base, composed, "roof", Blocks.DEEPSLATE_TILES);
+        assertFittedPart(base, composed, "floor_4", Blocks.BIRCH_PLANKS);
+        assertFittedPart(base, composed, "wall_east", Blocks.BRICKS);
+        assertFittedPart(base, composed, "window_north", Blocks.GLASS_PANE);
+        assertEquals(cells(base, "wall_west"), cells(composed, "wall_west"));
+        assertEquals(cells(base, ""), cells(composed, ""));
+        assertEquals(cells(base, "floor_0"), cells(composed, "floor_0"));
+
+        var savedId = Identifier.parse("custom:tofu");
+        var rules = ReplacementParser.parse("@part/floor_4=stone_bricks*60,mossy_stone_bricks*40", composed, null);
+        var saved = HouseComposer.bake(composed, savedId, rules);
+        assertEquals(savedId, saved.id());
+        assertEquals(40, cells(saved, "floor_4").size());
+        assertTrue(cells(saved, "floor_4").stream().allMatch(cell -> cell.state().is(Blocks.STONE_BRICKS)
+                || cell.state().is(Blocks.MOSSY_STONE_BRICKS)));
+        assertEquals(saved, BuildingSample.CODEC.parse(JsonOps.INSTANCE,
+                BuildingSample.CODEC.encodeStart(JsonOps.INSTANCE, saved).getOrThrow()).getOrThrow());
+    }
+
+    @Test
+    void needsNoRegistryBaseAndRejectsSelectionsForMissingFloors() {
+        var spec = Optional.of(Spec.DEFAULT);
+        assertEquals(TofuHousePattern.generate(Spec.DEFAULT),
+                HouseComposer.compose(new Draft(TofuHousePattern.ID, List.of(), spec), id -> fail("Unexpected lookup: " + id)));
+        var swaps = List.of(new Selection("floor_4", Identifier.parse("custom:floor")));
+        assertThrows(IllegalArgumentException.class, () -> HouseComposer.compose(
+                new Draft(TofuHousePattern.ID, swaps, spec), id -> fail("Unexpected lookup: " + id)));
+    }
+
+    private static List<Cell> cells(BuildingSample sample, String part) {
+        return sample.cells().stream().filter(cell -> cell.part().equals(part)).toList();
+    }
+
+    private static BuildingSample donor(Category category, Block block) {
+        return new BuildingSample(Identifier.parse("custom:" + category.getSerializedName()), category,
+                List.of(new Cell(BlockPos.ZERO, block.defaultBlockState(), category.defaultRole())));
+    }
+
+    private static void assertFittedPart(BuildingSample base, BuildingSample composed, String part, Block block) {
+        var fitted = cells(composed, part);
+        assertEquals(cells(base, part).stream().map(Cell::offset).collect(Collectors.toSet()),
+                fitted.stream().map(Cell::offset).collect(Collectors.toSet()));
+        assertTrue(fitted.stream().allMatch(cell -> cell.state().is(block)));
+    }
+}

@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.EditSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RequestSchematicFilesPayload;
@@ -16,9 +18,12 @@ import dev.buildsamples.network.BuildSamplesPayloads.SampleOverrideIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SaveSampleEditPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
+import dev.buildsamples.placement.HouseComposer.Draft;
+import dev.buildsamples.placement.HouseComposer.Selection;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.placement.ScatterPlacement;
+import dev.buildsamples.placement.TofuHousePattern;
 import io.netty.buffer.Unpooled;
 import java.util.List;
 import java.util.Optional;
@@ -76,12 +81,31 @@ class BuildSamplesPayloadsTest {
                 new ScatterPlacement.Settings(1, 1, 0, false, false, false, 0), List.of(), List.of()));
     }
 
-    private static <T> void check(StreamCodec<RegistryFriendlyByteBuf, T> codec, T expected) {
+    @Test
+    void compositionPayloadsRoundTripWithAndWithoutTofuSize() {
+        var draft = new Draft(TofuHousePattern.ID, List.of(new Selection("roof", Identifier.parse("custom:roof"))),
+                Optional.of(new TofuHousePattern.Spec(9, 12, 5, 2)));
+        var placement = new PlaceSamplePayload(draft.base(), new BlockPos(6, 24, -15), Rotation.CLOCKWISE_90,
+                Mirror.NONE, List.of("theme_forest_village"));
+        var saved = check(CompositionPayload.STREAM_CODEC, new CompositionPayload(placement,
+                draft.selections(), Optional.of(Identifier.parse("custom:tofu")), draft.tofuSpec()));
+        assertEquals(draft, saved.draft());
+        assertEquals(draft, check(CompositionPayload.STREAM_CODEC, new CompositionPayload(placement,
+                draft.selections(), Optional.empty(), draft.tofuSpec())).draft());
+        var existing = Identifier.parse("custom:house");
+        assertEquals(new Draft(existing, List.of()), check(CompositionPayload.STREAM_CODEC, new CompositionPayload(
+                new PlaceSamplePayload(existing, BlockPos.ZERO, Rotation.NONE, Mirror.NONE, List.of()),
+                List.of(), Optional.empty(), Optional.empty())).draft());
+    }
+
+    private static <T> T check(StreamCodec<RegistryFriendlyByteBuf, T> codec, T expected) {
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         try {
             codec.encode(buf, expected);
-            assertEquals(expected, codec.decode(buf));
+            T decoded = codec.decode(buf);
+            assertEquals(expected, decoded);
             assertEquals(0, buf.readableBytes());
+            return decoded;
         } finally {
             buf.release();
         }
