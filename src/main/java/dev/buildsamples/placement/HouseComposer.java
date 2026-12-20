@@ -23,6 +23,7 @@ public final class HouseComposer {
     public static final int MAX_SELECTIONS = 24;
     public static final String CHIMNEY_PART = "chimney";
     public static final String ATTIC_WINDOW_PART = "attic_window";
+    static final String ROOF_SEAL_PART = "roof_seal";
 
     private HouseComposer() {}
 
@@ -95,8 +96,12 @@ public final class HouseComposer {
         return part.equals("frame") || part.equals("timber");
     }
 
+    static boolean isRoofPart(String part) {
+        return part.equals("roof") || part.equals(ROOF_SEAL_PART) || isRoofFramePart(part);
+    }
+
     private static String slotPart(Cell cell) {
-        return isRoofFramePart(cell.part()) ? "roof" : cell.part();
+        return isRoofPart(cell.part()) ? "roof" : cell.part();
     }
 
     private static boolean isSwappablePart(String part) {

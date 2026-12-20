@@ -151,6 +151,77 @@ class TofuHousePatternTest {
     }
 
     @Test
+    void everyBundledRoofCoversTheOutsideOfTheWallTopCorners() {
+        var roofs = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(sample -> sample.category() == Category.ROOF).toList();
+        for (var spec : List.of(Spec.DEFAULT, new Spec(5, 9, 3, 1), new Spec(13, 12, 5, 2),
+                new Spec(17, 17, 6, 3), new Spec(17, 5, 4, 1))) {
+            assertEaveCoverage(TofuHousePattern.generate(spec), spec, "default");
+            for (var donor : roofs) {
+                assertEaveCoverage(withRoof(spec, donor), spec, donor.id().toString());
+            }
+        }
+    }
+
+    private static void assertEaveCoverage(BuildingSample sample, Spec spec, String roofName) {
+        int eave = spec.eaveY() + 1;
+        var roof = sample.cells().stream().filter(cell -> !cell.state().isAir()
+                        && HouseComposer.isRoofPart(cell.part()))
+                .map(Cell::offset).collect(Collectors.toSet());
+        var projected = roof.stream().filter(pos -> pos.getY() >= eave)
+                .map(pos -> pos.atY(eave)).collect(Collectors.toSet());
+        for (int x = -1; x <= spec.width(); x++) {
+            for (int z = -1; z <= spec.depth(); z++) {
+                int fromX = Math.min(x + 1, spec.width() - x);
+                int fromZ = Math.min(z + 1, spec.depth() - z);
+                var pos = new BlockPos(x, eave, z);
+                if (fromX == 0 || fromZ == 0) {
+                    assertTrue(projected.contains(pos), roofName + " " + spec + " missing overhang at " + pos);
+                    if (fromX + fromZ <= 1) {
+                        assertTrue(roof.contains(pos), roofName + " " + spec + " exposed corner at " + pos);
+                    }
+                } else if (fromX == 1 || fromZ == 1) {
+                    assertTrue(roof.contains(pos), roofName + " " + spec + " open wall-top at " + pos);
+                }
+            }
+        }
+    }
+
+    @Test
+    void mixedRoofAndFenceEaveTrimKeepSolidBackingAtTheWallTop() {
+        var spec = Spec.DEFAULT;
+        var donor = bundledRoof("octagonal_conical_cap");
+        var normal = withRoof(spec, donor);
+        var materials = "@roof=deepslate_tile_stairs @trim=oak_fence";
+        var donorRules = ReplacementParser.parse(materials, donor, null);
+        var compositionRules = ReplacementParser.parse(materials, normal, null);
+        for (var sample : List.of(
+                withRoof(spec, HouseComposer.bake(donor, donor.id(), donorRules)),
+                HouseComposer.bake(normal, normal.id(), compositionRules))) {
+            var roofStates = sample.cells().stream().filter(cell -> HouseComposer.isRoofPart(cell.part()))
+                    .collect(Collectors.toMap(Cell::offset, Cell::state));
+            assertTrue(cells(sample, "roof").stream().anyMatch(cell -> cell.role().equals("roof")
+                    && cell.state().is(Blocks.DEEPSLATE_TILE_STAIRS)));
+            int eave = spec.eaveY() + 1;
+            for (int x = 0; x < spec.width(); x++) {
+                for (int z = 0; z < spec.depth(); z++) {
+                    if (x == 0 || x == spec.width() - 1 || z == 0 || z == spec.depth() - 1) {
+                        var pos = new BlockPos(x, eave, z);
+                        assertTrue(roofStates.get(pos).isSolidRender(), "non-solid wall backing at " + pos);
+                    }
+                }
+            }
+            for (int x : List.of(0, spec.width() - 1)) {
+                for (int z : List.of(0, spec.depth() - 1)) {
+                    var corner = new BlockPos(x, eave, z);
+                    assertTrue(roofStates.get(corner.offset(x == 0 ? -1 : 1, 0, z == 0 ? -1 : 1))
+                            .is(Blocks.OAK_FENCE), "missing fence eave at " + corner);
+                }
+            }
+        }
+    }
+
+    @Test
     void defaultAndBrickGablesHaveMirroredStairsAndAnUnbrokenRidge() {
         var spec = Spec.DEFAULT;
         var base = TofuHousePattern.generate(spec);
@@ -294,12 +365,9 @@ class TofuHousePatternTest {
             }
         }
         var anchored = flood(BlockPos.ZERO, solid::contains);
-        for (var cell : cells(sample, "roof")) {
-            assertTrue(anchored.contains(cell.offset()), () -> description + " floating cell at " + cell.offset());
-        }
         for (var cell : sample.cells()) {
-            if (HouseComposer.isRoofFramePart(cell.part())) {
-                assertTrue(anchored.contains(cell.offset()), () -> description + " floating frame at " + cell.offset());
+            if (HouseComposer.isRoofPart(cell.part())) {
+                assertTrue(anchored.contains(cell.offset()), () -> description + " floating cell at " + cell.offset());
             }
         }
     }

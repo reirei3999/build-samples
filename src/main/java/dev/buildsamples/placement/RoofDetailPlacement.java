@@ -42,8 +42,7 @@ final class RoofDetailPlacement {
             if (cell.part().equals(HouseComposer.CHIMNEY_PART)
                     || cell.part().equals(HouseComposer.ATTIC_WINDOW_PART)) {
                 occupied.add(pos);
-            } else if (cell.part().equals("roof") || HouseComposer.isRoofFramePart(cell.part())
-                    || cell.role().equals("roof")) {
+            } else if (HouseComposer.isRoofPart(cell.part()) || cell.role().equals("roof")) {
                 roof.add(cell);
             }
         }
