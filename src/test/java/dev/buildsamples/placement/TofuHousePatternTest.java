@@ -58,7 +58,7 @@ class TofuHousePatternTest {
         assertEquals(Direction.Axis.X, byPos.get(new BlockPos(0, 4, 0)).getValue(BlockStateProperties.AXIS));
         assertEquals(Direction.SOUTH, byPos.get(new BlockPos(3, 9, -1)).getValue(BlockStateProperties.HORIZONTAL_FACING));
         assertEquals(Direction.NORTH, byPos.get(new BlockPos(3, 9, 5)).getValue(BlockStateProperties.HORIZONTAL_FACING));
-        assertTrue(byPos.get(new BlockPos(3, 12, 2)).is(Blocks.DEEPSLATE_TILES));
+        assertTrue(byPos.get(new BlockPos(3, 12, 2)).is(Blocks.DEEPSLATE_TILE_SLAB));
         assertTrue(byPos.get(new BlockPos(3, 0, 5)).is(Blocks.STONE_BRICK_STAIRS));
         assertTrue(byPos.get(new BlockPos(3, 3, 6)).is(Blocks.SPRUCE_SLAB));
         assertEquals(Set.of(new BlockPos(3, 2, 0), new BlockPos(4, 2, 0), new BlockPos(3, 6, 0), new BlockPos(4, 6, 0)),
@@ -147,6 +147,75 @@ class TofuHousePatternTest {
                 }
             }
         }
+    }
+
+    @Test
+    void defaultAndBrickGablesHaveMirroredStairsAndAnUnbrokenRidge() {
+        var spec = Spec.DEFAULT;
+        var base = TofuHousePattern.generate(spec);
+        var brick = withRoof(spec, "brick_step_gable_roof");
+        assertStraightGable(base, spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
+        assertStraightGable(brick, spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB);
+    }
+
+    @Test
+    void dormerGableUsesTheHousePaletteAndAContinuousTileSkin() {
+        var spec = Spec.DEFAULT;
+        var sample = withRoof(spec, "gabled_dormer_roof");
+        var roof = cells(sample, "roof");
+        assertTrue(roof.stream().filter(cell -> cell.role().equals("roof"))
+                .allMatch(cell -> cell.state().is(Blocks.DEEPSLATE_TILE_STAIRS)
+                        || cell.state().is(Blocks.DEEPSLATE_TILE_SLAB)));
+        assertTrue(roof.stream().anyMatch(cell -> cell.role().equals("window") && cell.state().is(Blocks.GLASS)));
+        assertGableWalls(roof, spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
+    }
+
+    private static BuildingSample withRoof(Spec spec, String name) {
+        var donorId = Identifier.fromNamespaceAndPath("build_samples", name);
+        var donor = SampleRegistry.loadBuiltIns().builtIns().stream().filter(sample -> sample.id().equals(donorId))
+                .findFirst().orElseThrow();
+        return HouseComposer.compose(new Draft(TofuHousePattern.ID, List.of(new Selection("roof", donorId)),
+                Optional.of(spec)), ignored -> donor);
+    }
+
+    private static void assertStraightGable(BuildingSample sample, Spec spec, Block stairs, Block slab) {
+        var roof = cells(sample, "roof");
+        int ridgeX = spec.width() / 2;
+        for (int z = -1; z <= spec.depth(); z++) {
+            int ridgeY = spec.eaveY() + 1 + ridgeX + 1;
+            var ridge = topAt(roof, ridgeX, z);
+            assertEquals(ridgeY, ridge.offset().getY());
+            assertTrue(ridge.state().is(slab));
+            for (int x = -1; x < ridgeX; x++) {
+                var left = topAt(roof, x, z);
+                var right = topAt(roof, spec.width() - 1 - x, z);
+                assertEquals(spec.eaveY() + 2 + x, left.offset().getY());
+                assertEquals(left.offset().getY(), right.offset().getY());
+                assertTrue(left.state().is(stairs) && right.state().is(stairs));
+                assertEquals(Direction.EAST, left.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+                assertEquals(Direction.WEST, right.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
+            }
+        }
+        assertGableWalls(roof, spec, stairs, slab);
+    }
+
+    private static void assertGableWalls(List<Cell> roof, Spec spec, Block stairs, Block slab) {
+        var byPos = roof.stream().collect(Collectors.toMap(Cell::offset, Cell::state));
+        for (int end : List.of(0, spec.depth() - 1)) {
+            for (int x = 0; x < spec.width(); x++) {
+                var top = topAt(roof, x, end);
+                assertTrue(top.state().is(stairs) || top.state().is(slab));
+                for (int y = spec.eaveY() + 1; y < top.offset().getY(); y++) {
+                    var state = byPos.get(new BlockPos(x, y, end));
+                    assertTrue(state.is(x == spec.width() / 2 ? Blocks.STRIPPED_SPRUCE_LOG : Blocks.CALCITE));
+                }
+            }
+        }
+    }
+
+    private static Cell topAt(List<Cell> roof, int x, int z) {
+        return roof.stream().filter(cell -> cell.offset().getX() == x && cell.offset().getZ() == z)
+                .max(java.util.Comparator.comparingInt(cell -> cell.offset().getY())).orElseThrow();
     }
 
     private static void assertEnvelope(BuildingSample sample, Spec spec, String description) {

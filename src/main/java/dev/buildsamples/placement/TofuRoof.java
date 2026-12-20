@@ -11,9 +11,12 @@ import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
 
 final class TofuRoof {
     private static final String PART = "roof";
@@ -31,33 +34,20 @@ final class TofuRoof {
     }
 
     static List<Cell> gable(Spec spec) {
-        var roof = new TofuRoof(spec);
-        boolean acrossX = roof.width <= roof.depth;
-        int span = acrossX ? roof.width : roof.depth;
-        boolean shallow = span > 11;
-        var tile = Blocks.DEEPSLATE_TILES.defaultBlockState();
-        var stair = Blocks.DEEPSLATE_TILE_STAIRS.defaultBlockState();
-        var slab = Blocks.DEEPSLATE_TILE_SLAB.defaultBlockState();
-        for (int x = 0; x < roof.width; x++) {
-            for (int z = 0; z < roof.depth; z++) {
-                int cross = acrossX ? x : z;
-                int rise = Math.min(cross, span - 1 - cross);
-                boolean ridge = rise == (span - 1) / 2;
-                var inward = acrossX
-                        ? (cross < span / 2 ? Direction.EAST : Direction.WEST)
-                        : (cross < span / 2 ? Direction.SOUTH : Direction.NORTH);
-                var state = ridge ? tile : !shallow || rise == 0
-                        ? stair.setValue(BlockStateProperties.HORIZONTAL_FACING, inward)
-                        : rise % 2 == 0 ? slab : tile;
-                int height = spec.eaveY() + 1 + (shallow ? rise / 2 : rise);
-                var column = roof.columns[x][z] = new Column();
-                column.states.put(height, state);
-            }
-        }
-        return roof.seal(tile);
+        return new Gable(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB).build(false);
     }
 
     static List<Cell> fit(Spec spec, BuildingSample donor) {
+        return switch (donor.id().toString()) {
+            case "build_samples:brick_step_gable_roof" ->
+                    new Gable(spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB).build(false);
+            case "build_samples:gabled_dormer_roof" ->
+                    new Gable(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB).build(true);
+            default -> fitColumns(spec, donor);
+        };
+    }
+
+    private static List<Cell> fitColumns(Spec spec, BuildingSample donor) {
         var roof = new TofuRoof(spec);
         var source = new HashMap<BlockPos, Column>();
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
@@ -160,5 +150,104 @@ final class TofuRoof {
 
     private static final class Column {
         private final TreeMap<Integer, BlockState> states = new TreeMap<>();
+    }
+
+    private static final class Gable {
+        private final boolean acrossX;
+        private final int span;
+        private final int length;
+        private final int eave;
+        private final boolean shallow;
+        private final BlockState stair;
+        private final BlockState slab;
+        private final BlockState backing;
+
+        Gable(Spec spec, Block stairs, Block ridge) {
+            acrossX = spec.width() <= spec.depth();
+            span = Math.min(spec.width(), spec.depth()) + 2 * OVERHANG;
+            length = Math.max(spec.width(), spec.depth()) + 2 * OVERHANG;
+            eave = spec.eaveY() + 1;
+            shallow = span > 11;
+            stair = stairs.defaultBlockState();
+            slab = ridge.defaultBlockState();
+            backing = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        }
+
+        List<Cell> build(boolean dormer) {
+            var cells = new ArrayList<Cell>();
+            for (int cross = 0; cross < span; cross++) {
+                int rise = Math.min(cross, span - 1 - cross);
+                boolean ridge = rise == (span - 1) / 2;
+                var inward = upSlope(cross);
+                var skin = ridge ? slab : !shallow || rise == 0 ? stair(inward)
+                        : rise % 2 == 0 ? slab : backing;
+                int top = height(rise);
+                int downslopeTop = height(Math.max(0, rise - 1));
+                for (int along = 0; along < length; along++) {
+                    boolean rake = along == 0 || along == length - 1;
+                    boolean gable = along == 1 || along == length - 2;
+                    if (rake && top > downslopeTop) {
+                        var soffit = ridge ? backing
+                                : stair(inward.getOpposite()).setValue(BlockStateProperties.HALF, Half.TOP);
+                        cells.add(cell(cross, top - 1, along, soffit, PART));
+                    } else if (!rake && rise != 0) {
+                        boolean wall = gable || rise == 1;
+                        int bottom = wall ? eave : downslopeTop - 1;
+                        for (int y = bottom; y < top; y++) {
+                            var state = wall ? ridge ? TofuHousePattern.TIMBER : TofuHousePattern.INFILL : backing;
+                            cells.add(cell(cross, y, along, state, wall ? "wall" : PART));
+                        }
+                    }
+                    cells.add(cell(cross, top, along, skin, PART));
+                }
+            }
+            if (dormer) {
+                addDormer(cells);
+            }
+            return cells;
+        }
+
+        private void addDormer(List<Cell> cells) {
+            int center = (length - 1) / 2;
+            int front = 1;
+            int windowY = height(front) + 1;
+            int ridgeY = Math.min(windowY + 2, height((span - 1) / 2));
+            var right = acrossX ? Direction.SOUTH : Direction.EAST;
+            for (int cross = front; cross < span / 2; cross++) {
+                int mainY = height(cross);
+                for (int side = -1; side <= 1; side++) {
+                    int top = side == 0 ? ridgeY : windowY + 1;
+                    if (top <= mainY) {
+                        continue;
+                    }
+                    for (int y = mainY + 1; y < top; y++) {
+                        boolean glazing = cross == front && side == 0 && y == windowY;
+                        var state = glazing ? Blocks.GLASS.defaultBlockState() : TofuHousePattern.TIMBER;
+                        cells.add(cell(cross, y, center + side, state, glazing ? "window" : "wall"));
+                    }
+                    var cover = side == 0 ? slab : stair(side < 0 ? right : right.getOpposite());
+                    cells.add(cell(cross, top, center + side, cover, PART));
+                }
+            }
+        }
+
+        private int height(int rise) {
+            return eave + (shallow ? rise / 2 : rise);
+        }
+
+        private Direction upSlope(int cross) {
+            var positive = acrossX ? Direction.EAST : Direction.SOUTH;
+            return cross < span / 2 ? positive : positive.getOpposite();
+        }
+
+        private BlockState stair(Direction facing) {
+            return stair.setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
+        }
+
+        private Cell cell(int cross, int y, int along, BlockState state, String role) {
+            int x = (acrossX ? cross : along) - OVERHANG;
+            int z = (acrossX ? along : cross) - OVERHANG;
+            return new Cell(new BlockPos(x, y, z), state, role, PART);
+        }
     }
 }

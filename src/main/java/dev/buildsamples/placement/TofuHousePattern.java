@@ -15,7 +15,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 public final class TofuHousePattern {
     public static final Identifier ID = Identifier.fromNamespaceAndPath("build_samples", "tofu_house");
     static final BlockState INFILL = Blocks.CALCITE.defaultBlockState();
-    private static final BlockState TIMBER = Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState();
+    static final BlockState TIMBER = Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState();
 
     private TofuHousePattern() {}
 
