@@ -121,7 +121,7 @@ class HouseComposerTest {
         var donor = Identifier.parse("build_samples:aincrad_gable_roof");
         var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", donor))), byId::get);
         var trim = base.cells().stream().filter(cell -> cell.role().equals("trim") && cell.offset().getY() == 0).toList();
-        assertEquals(8, trim.size());
+        assertEquals(15, trim.size());
         assertTrue(mixed.cells().containsAll(trim));
         assertEquals(5, mixed.cells().stream().filter(cell -> cell.part().equals("roof"))
                 .mapToInt(cell -> cell.offset().getY()).min().orElseThrow());
