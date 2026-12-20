@@ -87,8 +87,16 @@ public final class HouseComposer {
     }
 
     public static List<String> parts(BuildingSample sample) {
-        return withParts(sample).cells().stream().map(Cell::part).filter(HouseComposer::isSwappablePart)
+        return withParts(sample).cells().stream().map(HouseComposer::slotPart).filter(HouseComposer::isSwappablePart)
                 .distinct().sorted().toList();
+    }
+
+    static boolean isRoofFramePart(String part) {
+        return part.equals("frame") || part.equals("timber");
+    }
+
+    private static String slotPart(Cell cell) {
+        return isRoofFramePart(cell.part()) ? "roof" : cell.part();
     }
 
     private static boolean isSwappablePart(String part) {
@@ -131,8 +139,9 @@ public final class HouseComposer {
         }
         var slots = new LinkedHashMap<String, List<Cell>>();
         for (Cell cell : base.cells()) {
-            if (isSwappablePart(cell.part())) {
-                slots.computeIfAbsent(cell.part(), ignored -> new ArrayList<>()).add(cell);
+            String part = slotPart(cell);
+            if (isSwappablePart(part)) {
+                slots.computeIfAbsent(part, ignored -> new ArrayList<>()).add(cell);
             }
         }
         if (slots.isEmpty()) {
@@ -153,7 +162,7 @@ public final class HouseComposer {
         }
         var result = new LinkedHashMap<BlockPos, Cell>();
         for (Cell cell : base.cells()) {
-            if (!donors.containsKey(cell.part())) {
+            if (!donors.containsKey(slotPart(cell))) {
                 result.put(cell.offset(), cell);
             }
         }
@@ -164,7 +173,7 @@ public final class HouseComposer {
                 case ROOF -> {
                     if (tofuSpec.isPresent()) {
                         for (var cell : TofuRoof.fit(tofuSpec.orElseThrow(), donor)) {
-                            add(result, part, cell.offset(), cell);
+                            add(result, cell.part(), cell.offset(), cell);
                         }
                     } else {
                         fitHorizontal(result, part, target, donor);

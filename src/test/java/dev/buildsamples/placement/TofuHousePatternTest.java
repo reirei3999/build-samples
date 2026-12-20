@@ -174,6 +174,29 @@ class TofuHousePatternTest {
     }
 
     @Test
+    void leanToRoofFrameCanBeMixedOnItsOwn() {
+        var spec = Spec.DEFAULT;
+        var composed = withRoof(spec, "market_lean_to_roof");
+        var frames = cells(composed, "frame");
+        assertFalse(frames.isEmpty());
+        assertTrue(frames.stream().allMatch(cell -> cell.role().equals("frame")
+                && cell.state().is(Blocks.STRIPPED_SPRUCE_LOG)));
+        assertFalse(HouseComposer.parts(composed).contains("frame"));
+
+        var rules = ReplacementParser.parse("@part/frame=stone_bricks*60,mossy_stone_bricks*40", composed, null);
+        var baked = HouseComposer.bake(composed, Identifier.parse("custom:lean_to"), rules);
+        assertEquals(frames.size(), cells(baked, "frame").size());
+        assertTrue(cells(baked, "frame").stream().allMatch(cell -> cell.state().is(Blocks.STONE_BRICKS)
+                || cell.state().is(Blocks.MOSSY_STONE_BRICKS)));
+        assertEquals(cells(composed, "roof"), cells(baked, "roof"));
+
+        var replacement = donor(Category.ROOF, Blocks.DEEPSLATE_TILES);
+        var swapped = HouseComposer.compose(new Draft(baked.id(), List.of(new Selection("roof", replacement.id()))),
+                id -> id.equals(baked.id()) ? baked : replacement);
+        assertTrue(cells(swapped, "frame").isEmpty());
+    }
+
+    @Test
     void dormerGableUsesTheHousePaletteAndAContinuousTileSkin() {
         var spec = Spec.DEFAULT;
         var sample = withRoof(spec, "gabled_dormer_roof");
@@ -255,6 +278,11 @@ class TofuHousePatternTest {
         var anchored = flood(BlockPos.ZERO, solid::contains);
         for (var cell : cells(sample, "roof")) {
             assertTrue(anchored.contains(cell.offset()), () -> description + " floating cell at " + cell.offset());
+        }
+        for (var cell : sample.cells()) {
+            if (HouseComposer.isRoofFramePart(cell.part())) {
+                assertTrue(anchored.contains(cell.offset()), () -> description + " floating frame at " + cell.offset());
+            }
         }
     }
 

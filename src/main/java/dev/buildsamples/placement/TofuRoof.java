@@ -69,7 +69,7 @@ final class TofuRoof {
             maxX = Math.max(maxX, pos.getX());
             maxZ = Math.max(maxZ, pos.getZ());
             source.computeIfAbsent(new BlockPos(pos.getX(), 0, pos.getZ()), ignored -> new Column())
-                    .states.put(pos.getY(), cell.state());
+                    .cells.put(pos.getY(), cell);
         }
         for (int x = 0; x < roof.width && !source.isEmpty(); x++) {
             int sourceX = scale(x, roof.width, minX, maxX);
@@ -79,7 +79,7 @@ final class TofuRoof {
                 if (sample != null) {
                     var column = roof.columns[x][z] = new Column();
                     int dy = spec.eaveY() + 1 - minY;
-                    sample.states.forEach((height, state) -> column.states.put(height + dy, state));
+                    sample.cells.forEach((height, cell) -> column.cells.put(height + dy, cell));
                 }
             }
         }
@@ -100,7 +100,8 @@ final class TofuRoof {
             for (int z = OVERHANG; z < depth - OVERHANG; z++) {
                 if (columns[x][z] == null) {
                     var column = columns[x][z] = new Column();
-                    column.states.put(firstY, tile);
+                    var pos = new BlockPos(x - OVERHANG, firstY, z - OVERHANG);
+                    column.cells.put(firstY, new Cell(pos, tile, PART, PART));
                 }
             }
         }
@@ -122,21 +123,24 @@ final class TofuRoof {
                 }
                 boolean overhang = x == 0 || x == width - 1 || z == 0 || z == depth - 1;
                 boolean wall = !overhang && (x == 1 || x == width - 2 || z == 1 || z == depth - 2);
-                int start = column.states.firstKey();
+                int start = column.cells.firstKey();
                 int low = Math.min(Math.min(height(x - 1, z), height(x + 1, z)),
                         Math.min(height(x, z - 1), height(x, z + 1)));
                 int bottom = wall ? firstY : Math.max(overhang ? firstY : firstY - 1, Math.min(start, low) - 1);
-                for (int y = bottom; y <= column.states.lastKey(); y++) {
+                for (int y = bottom; y <= column.cells.lastKey(); y++) {
                     if (cells.size() >= BuildingSample.MAX_CELLS) {
                         throw new IllegalArgumentException("Roof exceeds " + BuildingSample.MAX_CELLS + " blocks");
                     }
-                    var state = column.states.get(y);
-                    boolean gable = wall && y < start;
-                    if (state == null) {
-                        state = gable ? TofuHousePattern.INFILL : tile;
+                    var pos = new BlockPos(x - OVERHANG, y, z - OVERHANG);
+                    var donorCell = column.cells.get(y);
+                    if (donorCell != null) {
+                        var part = HouseComposer.isRoofFramePart(donorCell.part()) ? donorCell.part()
+                                : HouseComposer.isRoofFramePart(donorCell.role()) ? donorCell.role() : PART;
+                        cells.add(new Cell(pos, donorCell.state(), part.equals(PART) ? PART : donorCell.role(), part));
+                    } else {
+                        boolean gable = wall && y < start;
+                        cells.add(new Cell(pos, gable ? TofuHousePattern.INFILL : tile, gable ? "wall" : PART, PART));
                     }
-                    cells.add(new Cell(new BlockPos(x - OVERHANG, y, z - OVERHANG), state,
-                            gable ? "wall" : PART, PART));
                 }
             }
         }
@@ -147,7 +151,7 @@ final class TofuRoof {
         if (x < 0 || x >= width || z < 0 || z >= depth || columns[x][z] == null) {
             return Integer.MAX_VALUE;
         }
-        return columns[x][z].states.firstKey();
+        return columns[x][z].cells.firstKey();
     }
 
     private static int scale(int coordinate, int destSize, int min, int max) {
@@ -155,7 +159,7 @@ final class TofuRoof {
     }
 
     private static final class Column {
-        private final TreeMap<Integer, BlockState> states = new TreeMap<>();
+        private final TreeMap<Integer, Cell> cells = new TreeMap<>();
     }
 
     private static final class Gable {
