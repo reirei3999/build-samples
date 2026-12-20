@@ -96,7 +96,7 @@ class MedievalSamplesTest {
     @Test
     void guideBuildingsHaveUnobstructedFrontStepsAndDoors() {
         Map.of("dormer_hearth_cottage", new BlockPos(6, 0, 0),
-                "hip_roof_bay_workshop", new BlockPos(6, 0, 1)).forEach((name, stepPos) -> {
+                "hip_roof_bay_workshop", new BlockPos(7, 0, 1)).forEach((name, stepPos) -> {
             var id = Identifier.parse("build_samples:" + name);
             var sample = catalog.builtIns().stream().filter(candidate -> candidate.id().equals(id))
                     .findFirst().orElseThrow();
@@ -114,7 +114,8 @@ class MedievalSamplesTest {
                 var door = cells.get(threshold.above(height));
                 assertNotNull(door, name + " " + half);
                 assertSame(Blocks.SPRUCE_DOOR, door.getBlock(), name);
-                assertEquals(Direction.NORTH, door.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
+                assertEquals(name.equals("hip_roof_bay_workshop") ? Direction.SOUTH : Direction.NORTH,
+                        door.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
                 assertEquals(half, door.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF), name);
                 assertFalse(cells.containsKey(stepPos.above(height)), name + " blocked exterior");
                 assertFalse(cells.containsKey(threshold.south().above(height)), name + " blocked interior");
@@ -136,6 +137,23 @@ class MedievalSamplesTest {
                     .map(BuildingSample.Cell::role).collect(Collectors.toSet());
             assertEquals(roles, supported, name);
             assertTrue(theme.replace(Blocks.STONE_BRICKS.defaultBlockState(), "").isEmpty(), name);
+        }
+    }
+
+    @Test
+    void themesRecolorTheMasonryThatReplacedLanterns() {
+        var samples = catalog.builtIns().stream()
+                .collect(Collectors.toMap(sample -> sample.id().getPath(), sample -> sample));
+        var theme = List.of(MaterialPresets.find("theme_nether_citadel").orElseThrow());
+        var gate = samples.get("starting_city_gate");
+        var balcony = samples.get("dark_elf_lantern_balcony");
+        for (var pos : List.of(new BlockPos(1, 3, 0), new BlockPos(7, 3, 0))) {
+            var cell = gate.cells().stream().filter(candidate -> candidate.offset().equals(pos)).findFirst().orElseThrow();
+            assertSame(Blocks.POLISHED_BLACKSTONE_BRICKS, Replacement.apply(theme, cell).getBlock());
+        }
+        for (var pos : List.of(new BlockPos(0, 2, 2), new BlockPos(4, 2, 2))) {
+            var cell = balcony.cells().stream().filter(candidate -> candidate.offset().equals(pos)).findFirst().orElseThrow();
+            assertSame(Blocks.BLACKSTONE_WALL.withPropertiesOf(cell.state()), Replacement.apply(theme, cell));
         }
     }
 

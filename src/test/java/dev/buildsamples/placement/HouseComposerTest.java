@@ -120,13 +120,29 @@ class HouseComposerTest {
     }
 
     @Test
+    void replacingTheBayWindowRoofPreservesItsLowerTrim() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:projecting_bay_window"));
+        var donor = Identifier.parse("build_samples:aincrad_gable_roof");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", donor))), byId::get);
+        var trim = base.cells().stream().filter(cell -> cell.role().equals("trim") && cell.offset().getY() == 0).toList();
+        assertEquals(15, trim.size());
+        assertTrue(mixed.cells().containsAll(trim));
+        assertEquals(5, mixed.cells().stream().filter(cell -> cell.part().equals("roof"))
+                .mapToInt(cell -> cell.offset().getY()).min().orElseThrow());
+    }
+
+    @Test
     void replacingTheWorkshopNorthWindowsLeavesTheDoorFrontUntouched() {
         var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
                 .collect(Collectors.toMap(BuildingSample::id, s -> s));
         var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
         var donor = Identifier.parse("build_samples:projecting_bay_window");
         var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_north", donor))), byId::get);
-        var doorFront = Set.of(new BlockPos(6, 1, 1), new BlockPos(6, 2, 1));
+        var doorFront = Set.of(new BlockPos(7, 1, 2), new BlockPos(7, 2, 2));
+        assertEquals(2, base.cells().stream().filter(cell -> doorFront.contains(cell.offset())
+                && cell.state().is(Blocks.SPRUCE_DOOR)).count());
         assertEquals(base.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList(),
                 mixed.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList());
         var openings = base.cells().stream().filter(cell -> cell.part().equals("window_north"))

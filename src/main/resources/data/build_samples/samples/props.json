@@ -208,8 +208,8 @@
       {"offset": [1, 1, 0], "state": {"id": "minecraft:spruce_stairs", "properties": {"facing": "north", "half": "bottom"}}, "role": "frame"},
       {"offset": [2, 1, 0], "state": {"id": "minecraft:spruce_stairs", "properties": {"facing": "north", "half": "bottom"}}, "role": "frame"},
       {"offset": [3, 1, 0], "state": {"id": "minecraft:spruce_stairs", "properties": {"facing": "north", "half": "bottom"}}, "role": "frame"},
-      {"offset": [0, 2, 0], "state": {"id": "minecraft:spruce_trapdoor", "properties": {"facing": "north", "half": "bottom", "open": "true"}}, "role": "trim"},
-      {"offset": [3, 2, 0], "state": {"id": "minecraft:spruce_trapdoor", "properties": {"facing": "north", "half": "bottom", "open": "true"}}, "role": "trim"}
+      {"offset": [0, 2, 0], "state": "minecraft:spruce_trapdoor", "role": "trim"},
+      {"offset": [3, 2, 0], "state": "minecraft:spruce_trapdoor", "role": "trim"}
     ]
   },
   {
