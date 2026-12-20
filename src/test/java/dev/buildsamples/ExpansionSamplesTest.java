@@ -26,11 +26,13 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.WallBannerBlock;
 import net.minecraft.world.level.block.WallSignBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -68,7 +70,7 @@ class ExpansionSamplesTest {
     @Test
     void allMuseSamplesAreRegisteredWithValidCells() {
         assertEquals(80, expansion.size());
-        assertEquals(6144, expansion.stream().mapToInt(sample -> sample.cells().size()).sum());
+        assertEquals(6146, expansion.stream().mapToInt(sample -> sample.cells().size()).sum());
         assertEquals(Map.of(Category.GATE, 8L, Category.TOWER, 8L, Category.ARCH, 8L, Category.BALCONY, 8L,
                         Category.STAIR, 8L, Category.PLANT, 16L, Category.PROP, 24L),
                 expansion.stream().collect(Collectors.groupingBy(BuildingSample::category, Collectors.counting())));
@@ -89,9 +91,10 @@ class ExpansionSamplesTest {
                     if (direction == Direction.UP) {
                         continue;
                     }
-                    var neighbor = blocks.get(cell.offset().relative(direction));
-                    assertTrue(neighbor != null && (neighbor.is(Blocks.WATER)
-                                    || neighbor.blocksMotion() && !(neighbor.getBlock() instanceof LiquidBlockContainer)),
+                    var neighborPos = cell.offset().relative(direction);
+                    var neighbor = blocks.get(neighborPos);
+                    assertTrue(neighbor != null && (neighbor.is(Blocks.WATER) || neighbor.is(Blocks.FARMLAND)
+                                    || neighbor.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, neighborPos)),
                             sample.id() + " water at " + cell.offset() + " is open toward " + direction);
                 }
             }
@@ -146,6 +149,26 @@ class ExpansionSamplesTest {
                                 detail);
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    void lanternsHaveSupportOnTheirMountedFace() {
+        for (var sample : expansion) {
+            var blocks = blocks(sample);
+            for (var cell : sample.cells()) {
+                if (!(cell.state().getBlock() instanceof LanternBlock)) {
+                    continue;
+                }
+                boolean hanging = cell.state().getValue(BlockStateProperties.HANGING);
+                var backingPos = hanging ? cell.offset().above() : cell.offset().below();
+                var backing = blocks.get(backingPos);
+                String detail = sample.id() + " unsupported lantern at " + cell.offset();
+                assertNotNull(backing, detail);
+                assertFalse(hanging && backing.is(BlockTags.UNSTABLE_BOTTOM_CENTER), detail);
+                assertTrue(backing.isFaceSturdy(EmptyBlockGetter.INSTANCE, backingPos,
+                        hanging ? Direction.DOWN : Direction.UP, SupportType.CENTER), detail);
             }
         }
     }
