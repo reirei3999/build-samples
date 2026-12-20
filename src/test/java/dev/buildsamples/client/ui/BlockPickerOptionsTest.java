@@ -6,19 +6,25 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.client.MaterialOverrideConfig;
 import dev.buildsamples.client.ui.BlockPickerOptions.Scope;
 import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.MaterialPresets;
+import dev.buildsamples.swap.Replacement;
+import dev.buildsamples.swap.ReplacementParser;
 import java.util.List;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -51,6 +57,37 @@ class BlockPickerOptionsTest {
         var copperStairs = BlockPickerOptions.selected(Scope.ROLE, "minecraft:weathered_cut_copper_stairs");
         assertNotNull(copperStairs);
         assertEquals(BlockPickerCategory.ROOF, copperStairs.category());
+    }
+
+    @Test
+    void themePickerAndArrowsKeepOverridesMadeWithNoThemeUntilReset() {
+        var wall = new BuildingSample.Cell(BlockPos.ZERO, Blocks.COBBLESTONE.defaultBlockState(), "wall");
+        var trim = new BuildingSample.Cell(BlockPos.ZERO.east(), Blocks.OAK_PLANKS.defaultBlockState(), "trim");
+        var sample = new BuildingSample(Identifier.parse("test:theme_switch"), BuildingSample.Category.WALL,
+                List.of(wall, trim));
+        var materials = new MaterialOverrideConfig();
+        assertNull(materials.themePreset());
+        materials.setRoleTarget("wall", BlockPickerOptions.selected(Scope.ROLE, "minecraft:iron_block").value());
+
+        var themes = MaterialPresets.themeNames();
+        String picked = BlockPickerOptions.selected(Scope.THEME, themes.getFirst()).value();
+        materials.setThemePreset(picked);
+        for (int delta : List.of(0, 1, -1, -1)) {
+            if (delta != 0) {
+                materials.setThemePreset(SampleBrowserScreen.stepOption(themes, materials.themePreset(), delta));
+            }
+            var rules = ReplacementParser.parse(materials.buildRuleTokens(sample), sample, null);
+            assertSame(Blocks.IRON_BLOCK, Replacement.apply(rules, wall).getBlock());
+            assertSame(materials.themePreset() == null ? Blocks.OAK_PLANKS : Blocks.DARK_OAK_PLANKS,
+                    Replacement.apply(rules, trim).getBlock());
+        }
+        assertNull(materials.themePreset());
+
+        materials.setThemePreset(picked);
+        materials.reset();
+        assertNull(materials.themePreset());
+        assertTrue(materials.roleTargets().isEmpty());
+        assertTrue(materials.buildRuleTokens(sample).isEmpty());
     }
 
     @Test

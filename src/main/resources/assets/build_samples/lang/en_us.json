@@ -144,6 +144,7 @@
   "screen.build_samples.custom_rules": "Custom Rules",
   "screen.build_samples.custom_rules_hint": "Extra rules (e.g. @roof=deepslate_tile_stairs)",
   "screen.build_samples.reset_materials": "Reset Materials",
+  "screen.build_samples.reset_materials_tooltip": "Clear the theme and all manual material overrides.",
   "screen.build_samples.start_preview": "Start Ghost Preview",
   "screen.build_samples.stop_preview": "Stop Preview",
 

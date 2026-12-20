@@ -133,6 +133,35 @@ class GhostPreviewAndMaterialTest {
     }
 
     @Test
+    void overridesMatchingOriginalFamiliesStillWinAfterAddingATheme() {
+        var frame = new BuildingSample.Cell(BlockPos.ZERO, Blocks.OAK_PLANKS.defaultBlockState(), "frame");
+        var glass = new BuildingSample.Cell(BlockPos.ZERO.east(), Blocks.GLASS_PANE.defaultBlockState(), "wall");
+        var leaf = new BuildingSample.Cell(BlockPos.ZERO.west(), Blocks.OAK_LEAVES.defaultBlockState(), "leaf");
+        var sample = new BuildingSample(Identifier.parse("test:original_families"), BuildingSample.Category.WALL,
+                List.of(frame, glass, leaf));
+        var config = new MaterialOverrideConfig();
+        config.setRoleTarget("frame", "oak");
+        config.setRoleTarget("glass", "clear_glass");
+        config.setRoleTarget("foliage", "oak_leaves");
+
+        String theme = "theme_forest_village";
+        var themeRules = ReplacementParser.parse(List.of(theme), sample, null);
+        assertSame(Blocks.DARK_OAK_PLANKS, Replacement.apply(themeRules, frame).getBlock());
+        assertEquals(Identifier.withDefaultNamespace("green_stained_glass_pane"),
+                BuiltInRegistries.BLOCK.getKey(Replacement.apply(themeRules, glass).getBlock()));
+        assertSame(Blocks.FLOWERING_AZALEA_LEAVES, Replacement.apply(themeRules, leaf).getBlock());
+
+        config.setThemePreset(theme);
+        var palette = config.toPalette("overrides", "Overrides");
+        for (var tokens : List.of(config.buildRuleTokens(sample), palette.toRuleTokens(sample, null))) {
+            var rules = ReplacementParser.parse(tokens, sample, null);
+            for (var cell : sample.cells()) {
+                assertSame(cell.state(), Replacement.apply(rules, cell));
+            }
+        }
+    }
+
+    @Test
     void roofFamilyStepsKeepExactOverridesThroughPaletteRoundTrip() {
         var cell = new BuildingSample.Cell(BlockPos.ZERO, Blocks.SPRUCE_STAIRS.defaultBlockState(), "roof");
         var sample = new BuildingSample(Identifier.parse("build_samples:roof_override"), BuildingSample.Category.ROOF,
