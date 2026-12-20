@@ -96,7 +96,7 @@ class MedievalSamplesTest {
     @Test
     void guideBuildingsHaveUnobstructedFrontStepsAndDoors() {
         Map.of("dormer_hearth_cottage", new BlockPos(6, 0, 0),
-                "hip_roof_bay_workshop", new BlockPos(6, 0, 1)).forEach((name, stepPos) -> {
+                "hip_roof_bay_workshop", new BlockPos(7, 0, 1)).forEach((name, stepPos) -> {
             var id = Identifier.parse("build_samples:" + name);
             var sample = catalog.builtIns().stream().filter(candidate -> candidate.id().equals(id))
                     .findFirst().orElseThrow();
@@ -114,7 +114,8 @@ class MedievalSamplesTest {
                 var door = cells.get(threshold.above(height));
                 assertNotNull(door, name + " " + half);
                 assertSame(Blocks.SPRUCE_DOOR, door.getBlock(), name);
-                assertEquals(Direction.NORTH, door.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
+                assertEquals(name.equals("hip_roof_bay_workshop") ? Direction.SOUTH : Direction.NORTH,
+                        door.getValue(BlockStateProperties.HORIZONTAL_FACING), name);
                 assertEquals(half, door.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF), name);
                 assertFalse(cells.containsKey(stepPos.above(height)), name + " blocked exterior");
                 assertFalse(cells.containsKey(threshold.south().above(height)), name + " blocked interior");

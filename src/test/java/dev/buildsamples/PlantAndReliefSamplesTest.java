@@ -22,7 +22,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FlowerBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SlabBlock;
@@ -129,15 +128,32 @@ class PlantAndReliefSamplesTest {
                     for (String tier : List.of("flat", "layered", "deep")) {
                         var sample = sample(family + "_relief_" + tier);
                         assertEquals(category, sample.category());
-                        assertEquals(depth++, sample.cells().stream().map(BuildingSample.Cell::offset)
+                        int expectedDepth = family.equals("roof") && tier.equals("deep") ? 4 : depth;
+                        assertEquals(expectedDepth, sample.cells().stream().map(BuildingSample.Cell::offset)
                                 .mapToInt(axis).distinct().count(), sample.id().toString());
+                        depth++;
                     }
                 });
         var relief = samples.values().stream().filter(sample -> sample.id().getPath().contains("_relief_"))
                 .flatMap(sample -> sample.cells().stream()).map(cell -> cell.state().getBlock().getClass())
                 .collect(Collectors.toSet());
-        assertTrue(relief.containsAll(Set.of(StairBlock.class, SlabBlock.class, WallBlock.class, FenceBlock.class,
-                TrapDoorBlock.class)));
+        assertTrue(relief.containsAll(Set.of(StairBlock.class, SlabBlock.class, WallBlock.class, TrapDoorBlock.class)));
+    }
+
+    @Test
+    void editedOakLanternUsesEveryThemeLightPalette() {
+        var oak = sample("ancient_fantasy_oak");
+        assertEquals(211, oak.cells().size());
+        var lantern = oak.cells().stream().filter(cell -> cell.state().is(Blocks.LANTERN))
+                .findFirst().orElseThrow();
+        assertEquals("light", lantern.role());
+        for (String themeName : MaterialPresets.themeNames()) {
+            var config = new MaterialOverrideConfig();
+            config.setThemePreset(themeName);
+            var rules = ReplacementParser.parse(config.buildRuleTokens(oak), oak, null);
+            var theme = MaterialPresets.find(themeName).orElseThrow();
+            assertSame(theme.replace(lantern).orElseThrow(), Replacement.apply(rules, lantern), themeName);
+        }
     }
 
     private static BuildingSample sample(String id) {

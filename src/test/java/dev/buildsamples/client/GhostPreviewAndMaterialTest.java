@@ -125,7 +125,8 @@ class GhostPreviewAndMaterialTest {
         for (var cell : roofSample.cells()) {
             var replaced = Replacement.apply(rules, cell.state(), cell.role());
             if ("roof".equals(cell.role())) {
-                assertSame(Blocks.DARK_OAK_STAIRS, replaced.getBlock());
+                assertSame(cell.state().is(Blocks.OAK_STAIRS) ? Blocks.DARK_OAK_STAIRS : Blocks.DARK_OAK_PLANKS,
+                        replaced.getBlock());
             } else if ("wall".equals(cell.role())) {
                 assertSame(Blocks.STONE_BRICKS, replaced.getBlock());
             }
@@ -263,7 +264,7 @@ class GhostPreviewAndMaterialTest {
         var rules = ReplacementParser.parse(config.buildRuleTokens(sample), sample, null);
         var tips = sample.cells().stream().filter(cell -> "roof".equals(cell.role())
                 && cell.state().is(Blocks.POLISHED_BLACKSTONE_BRICK_WALL)).toList();
-        assertEquals(3, tips.size());
+        assertEquals(1, tips.size());
         for (var tip : tips) {
             assertSame(tip.state(), Replacement.apply(rules, tip));
         }

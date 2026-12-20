@@ -120,7 +120,9 @@ class HouseComposerTest {
         var base = byId.get(Identifier.parse("build_samples:hip_roof_bay_workshop"));
         var donor = Identifier.parse("build_samples:projecting_bay_window");
         var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("window_north", donor))), byId::get);
-        var doorFront = Set.of(new BlockPos(6, 1, 1), new BlockPos(6, 2, 1));
+        var doorFront = Set.of(new BlockPos(7, 1, 2), new BlockPos(7, 2, 2));
+        assertEquals(2, base.cells().stream().filter(cell -> doorFront.contains(cell.offset())
+                && cell.state().is(Blocks.SPRUCE_DOOR)).count());
         assertEquals(base.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList(),
                 mixed.cells().stream().filter(cell -> doorFront.contains(cell.offset())).toList());
         var openings = base.cells().stream().filter(cell -> cell.part().equals("window_north"))
