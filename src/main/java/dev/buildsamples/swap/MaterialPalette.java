@@ -140,6 +140,7 @@ public record MaterialPalette(
             return List.of();
         }
         var tokens = new ArrayList<String>();
+        boolean hasTheme = themePreset != null && MaterialPresets.isTheme(themePreset);
         Set<String> sampleRoles = new LinkedHashSet<>();
         Set<String> allWood = new LinkedHashSet<>();
         Set<String> allStone = new LinkedHashSet<>();
@@ -220,27 +221,19 @@ public record MaterialPalette(
                 tokens.add(roofToken.get());
             } else if (woodSet.contains(target)) {
                 for (String source : roleWood.getOrDefault(role, Set.of())) {
-                    if (!source.equals(target)) {
-                        tokens.add("@" + role + "=%" + source + "_to_" + target);
-                    }
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
             } else if (stoneSet.contains(target)) {
                 for (String source : roleStone.getOrDefault(role, Set.of())) {
-                    if (!source.equals(target)) {
-                        tokens.add("@" + role + "=%" + source + "_to_" + target);
-                    }
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
             } else if (glassSet.contains(target)) {
                 for (String source : roleGlass.getOrDefault(role, Set.of())) {
-                    if (!source.equals(target)) {
-                        tokens.add("@" + role + "=%" + source + "_to_" + target);
-                    }
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
             } else if (foliageSet.contains(target)) {
                 for (String source : roleFoliage.getOrDefault(role, Set.of())) {
-                    if (!source.equals(target)) {
-                        tokens.add("@" + role + "=%" + source + "_to_" + target);
-                    }
+                    tokens.add("@" + role + "=%" + source + "_to_" + target);
                 }
             } else {
                 tokens.add("@" + role + "=" + target);
@@ -268,33 +261,33 @@ public record MaterialPalette(
 
         if (wood != null && woodSet.contains(wood)) {
             for (String source : allWood) {
-                if (!source.equals(wood) || themePreset != null) {
+                if (!source.equals(wood) || hasTheme) {
                     tokens.add(source + "_to_" + wood);
                 }
             }
         }
         if (stone != null && stoneSet.contains(stone)) {
             for (String source : allStone) {
-                if (!source.equals(stone) || themePreset != null) {
+                if (!source.equals(stone) || hasTheme) {
                     tokens.add(source + "_to_" + stone);
                 }
             }
         }
         if (glass != null && !glassMatchedRole && glassSet.contains(glass)) {
             for (String source : allGlass) {
-                if (!source.equals(glass)) {
+                if (!source.equals(glass) || hasTheme) {
                     tokens.add(source + "_to_" + glass);
                 }
             }
         }
         if (foliage != null && !foliageMatchedRole && foliageSet.contains(foliage)) {
             for (String source : allFoliage) {
-                if (!source.equals(foliage)) {
+                if (!source.equals(foliage) || hasTheme) {
                     tokens.add(source + "_to_" + foliage);
                 }
             }
         }
-        if (themePreset != null && MaterialPresets.isTheme(themePreset)) {
+        if (hasTheme) {
             tokens.add(themePreset);
         }
         if (weathering.isEnabled()) {

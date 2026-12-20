@@ -559,7 +559,8 @@ public final class SampleBrowserScreen extends Screen {
                     materials.reset();
                     state.invalidateCache();
                     rebuildWidgets();
-                }).bounds(insX + pad, resetMatY, btnW, btnH).build());
+                }).tooltip(Tooltip.create(materialLabel("reset_materials_tooltip")))
+                .bounds(insX + pad, resetMatY, btnW, btnH).build());
 
         // Start / Stop Ghost Preview action button
         if (state.isPreviewActive()) {

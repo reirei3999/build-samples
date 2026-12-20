@@ -216,6 +216,7 @@ public final class MaterialOverrideConfig {
 
     List<String> buildGroupRuleTokens(List<BuildingSample> samples) {
         var tokens = new ArrayList<String>();
+        boolean hasTheme = themePreset != null && MaterialPresets.isTheme(themePreset);
         Set<String> sampleRoles = new LinkedHashSet<>();
         Set<String> sampleParts = new LinkedHashSet<>();
         Set<String> allWoodFamilies = new LinkedHashSet<>();
@@ -359,7 +360,7 @@ public final class MaterialOverrideConfig {
         // Global wood preset
         if (woodTarget != null && woodSet.contains(woodTarget)) {
             for (String source : allWoodFamilies) {
-                if (!source.equals(woodTarget) || themePreset != null) {
+                if (!source.equals(woodTarget) || hasTheme) {
                     tokens.add(source + "_to_" + woodTarget);
                 }
             }
@@ -368,7 +369,7 @@ public final class MaterialOverrideConfig {
         // Global stone preset
         if (stoneTarget != null && stoneSet.contains(stoneTarget)) {
             for (String source : allStoneFamilies) {
-                if (!source.equals(stoneTarget) || themePreset != null) {
+                if (!source.equals(stoneTarget) || hasTheme) {
                     tokens.add(source + "_to_" + stoneTarget);
                 }
             }
@@ -377,21 +378,21 @@ public final class MaterialOverrideConfig {
         // Fallback global glass & foliage presets when a palette specifies them for samples without those role names
         if (glassTarget != null && !glassMatchedRole && glassSet.contains(glassTarget)) {
             for (String source : allGlassFamilies) {
-                if (!source.equals(glassTarget)) {
+                if (!source.equals(glassTarget) || hasTheme) {
                     tokens.add(source + "_to_" + glassTarget);
                 }
             }
         }
         if (foliageTarget != null && !foliageMatchedRole && foliageSet.contains(foliageTarget)) {
             for (String source : allFoliageFamilies) {
-                if (!source.equals(foliageTarget)) {
+                if (!source.equals(foliageTarget) || hasTheme) {
                     tokens.add(source + "_to_" + foliageTarget);
                 }
             }
         }
 
         // Theme preset (lowest priority so role/custom/wood/stone overrides win on top of a theme)
-        if (themePreset != null && MaterialPresets.isTheme(themePreset)) {
+        if (hasTheme) {
             tokens.add(themePreset);
         }
 
