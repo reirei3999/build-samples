@@ -109,7 +109,7 @@ final class TofuRoof {
     private List<Cell> seal(BlockState tile, BlockState fascia) {
         int firstY = spec.eaveY() + 1;
         boolean skirt = needsEaveSkirt(firstY);
-        var fasciaBacking = fascia.trySetValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        var fasciaBacking = solidBacking(fascia, tile);
         var cells = new ArrayList<Cell>();
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
@@ -126,12 +126,18 @@ final class TofuRoof {
                     }
                     var pos = new BlockPos(x - OVERHANG, y, z - OVERHANG);
                     var donorCell = column == null ? null : column.cells.get(y);
-                    if (donorCell != null) {
+                    if (skirt && y == firstY && (overhang || wall)
+                            && (donorCell == null || donorCell.role().equals("trim"))) {
+                        if (overhang) {
+                            cells.add(new Cell(pos, donorCell == null ? fascia : donorCell.state(), "trim", PART));
+                        } else {
+                            var backing = donorCell == null ? fasciaBacking : solidBacking(donorCell.state(), tile);
+                            cells.add(new Cell(pos, backing, PART, PART));
+                        }
+                    } else if (donorCell != null) {
                         var part = HouseComposer.isRoofFramePart(donorCell.part()) ? donorCell.part()
                                 : HouseComposer.isRoofFramePart(donorCell.role()) ? donorCell.role() : PART;
                         cells.add(new Cell(pos, donorCell.state(), part.equals(PART) ? PART : donorCell.role(), part));
-                    } else if (skirt && y == firstY && (overhang || wall)) {
-                        cells.add(new Cell(pos, overhang ? fascia : fasciaBacking, "trim", PART));
                     } else {
                         boolean gable = wall && y < start;
                         cells.add(new Cell(pos, gable ? TofuHousePattern.INFILL : tile, gable ? "wall" : PART, PART));
@@ -140,6 +146,11 @@ final class TofuRoof {
             }
         }
         return cells;
+    }
+
+    private static BlockState solidBacking(BlockState trim, BlockState tile) {
+        var backing = trim.trySetValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        return backing.isSolidRender() ? backing : tile;
     }
 
     private boolean needsEaveSkirt(int firstY) {

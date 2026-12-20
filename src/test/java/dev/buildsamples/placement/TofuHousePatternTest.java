@@ -188,6 +188,36 @@ class TofuHousePatternTest {
     }
 
     @Test
+    void fenceEaveTrimKeepsSolidBackingAtTheWallTop() {
+        var spec = Spec.DEFAULT;
+        var donor = bundledRoof("octagonal_conical_cap");
+        var normal = withRoof(spec, donor);
+        var donorRules = ReplacementParser.parse("@trim=oak_fence", donor, null);
+        var compositionRules = ReplacementParser.parse("@trim=oak_fence", normal, null);
+        for (var sample : List.of(
+                withRoof(spec, HouseComposer.bake(donor, donor.id(), donorRules)),
+                HouseComposer.bake(normal, normal.id(), compositionRules))) {
+            var roofStates = cells(sample, "roof").stream().collect(Collectors.toMap(Cell::offset, Cell::state));
+            int eave = spec.eaveY() + 1;
+            for (int x = 0; x < spec.width(); x++) {
+                for (int z = 0; z < spec.depth(); z++) {
+                    if (x == 0 || x == spec.width() - 1 || z == 0 || z == spec.depth() - 1) {
+                        var pos = new BlockPos(x, eave, z);
+                        assertTrue(roofStates.get(pos).isSolidRender(), "non-solid wall backing at " + pos);
+                    }
+                }
+            }
+            for (int x : List.of(0, spec.width() - 1)) {
+                for (int z : List.of(0, spec.depth() - 1)) {
+                    var corner = new BlockPos(x, eave, z);
+                    assertTrue(roofStates.get(corner.offset(x == 0 ? -1 : 1, 0, z == 0 ? -1 : 1))
+                            .is(Blocks.OAK_FENCE), "missing fence eave at " + corner);
+                }
+            }
+        }
+    }
+
+    @Test
     void defaultAndBrickGablesHaveMirroredStairsAndAnUnbrokenRidge() {
         var spec = Spec.DEFAULT;
         var base = TofuHousePattern.generate(spec);
