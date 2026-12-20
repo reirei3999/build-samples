@@ -132,7 +132,7 @@ final class TofuRoof {
                             cells.add(new Cell(pos, donorCell == null ? fascia : donorCell.state(), "trim", PART));
                         } else {
                             var backing = donorCell == null ? fasciaBacking : solidBacking(donorCell.state(), tile);
-                            cells.add(new Cell(pos, backing, PART, PART));
+                            cells.add(new Cell(pos, backing, HouseComposer.ROOF_SEAL_PART, HouseComposer.ROOF_SEAL_PART));
                         }
                     } else if (donorCell != null) {
                         var part = HouseComposer.isRoofFramePart(donorCell.part()) ? donorCell.part()
