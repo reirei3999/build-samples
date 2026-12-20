@@ -7,8 +7,12 @@ import dev.buildsamples.client.GhostPreviewState;
 import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.HouseComposer.Selection;
+import dev.buildsamples.placement.TofuHousePattern;
+import dev.buildsamples.placement.TofuHousePattern.Spec;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.IntConsumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -18,87 +22,149 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 final class HouseComposerScreen extends HousePreviewScreen {
+    private static final String COMPOSE_KEY = "screen.build_samples.compose.";
+    private static final int TOP = 27;
+    private static final int ROW = 22;
     private final Screen parent;
     private final List<BuildingSample> bases;
     private final LinkedHashMap<String, Identifier> selections = new LinkedHashMap<>();
-    private BuildingSample base;
+    private BuildingSample tofuBase = TofuHousePattern.generate(Spec.DEFAULT);
+    private Spec tofuSpec = Spec.DEFAULT;
+    private int baseIndex;
     private int partIndex;
     private String saveId = "";
     private String error = "";
     private String previewError = "";
     private int controlsX;
     private int controlsWidth;
+    private int statusY;
 
     HouseComposerScreen(Screen parent) {
         super(Component.translatable("screen.build_samples.compose.title"));
         this.parent = parent;
-        this.bases = ClientSampleStore.get().all().stream()
-                .filter(sample -> !HouseComposer.parts(sample).isEmpty()).toList();
+        this.bases = new ArrayList<>(ClientSampleStore.get().all().stream()
+                .filter(sample -> !HouseComposer.parts(sample).isEmpty()).toList());
         var state = GhostPreviewState.get();
         if (state.composition() != null) {
             var draft = state.composition();
-            this.base = ClientSampleStore.get().find(draft.base()).orElse(null);
-            draft.selections().forEach(selection -> selections.put(selection.part(), selection.donor()));
-        } else if (state.selectedSample() != null && bases.contains(state.selectedSample())) {
-            this.base = state.selectedSample();
+            if (draft.tofuSpec().isPresent()) {
+                tofuSpec = draft.tofuSpec().orElseThrow();
+                tofuBase = TofuHousePattern.generate(tofuSpec);
+                draft.selections().forEach(selection -> selections.put(selection.part(), selection.donor()));
+            } else {
+                int index = bases.indexOf(ClientSampleStore.get().find(draft.base()).orElse(null));
+                if (index >= 0) {
+                    baseIndex = index + 1;
+                    draft.selections().forEach(selection -> selections.put(selection.part(), selection.donor()));
+                }
+            }
+        } else {
+            baseIndex = bases.indexOf(state.selectedSample()) + 1;
         }
-        if (base == null && !bases.isEmpty()) {
-            base = bases.getFirst();
-        }
+    }
+
+    private BuildingSample base() {
+        return baseIndex == 0 ? tofuBase : bases.get(baseIndex - 1);
     }
 
     @Override
     protected void init() {
         int backWidth = Math.min(355, width - 20);
-        if (base != null) {
-            var controls = layoutWithPreview(37);
-            int x = controlsX = controls.left();
-            int panel = controlsWidth = controls.width();
-            int half = (panel - 4) / 2;
-            refreshPreview();
-            cycleRow(x, 37, panel, Component.translatable("screen.build_samples.compose.base", base.id()), delta -> {
-                base = bases.get(Math.floorMod(bases.indexOf(base) + delta, bases.size()));
+        var controls = layoutWithPreview(TOP);
+        int x = controlsX = controls.left();
+        int panel = controlsWidth = controls.width();
+        int half = (panel - 4) / 2;
+        refreshPreview();
+        var baseLabel = baseIndex == 0 ? Component.translatable(COMPOSE_KEY + "tofu_house")
+                : Component.literal(base().id().toString());
+        cycleRow(x, TOP, panel, Component.translatable(COMPOSE_KEY + "base", baseLabel), delta -> {
+            int next = Math.floorMod(baseIndex + delta, bases.size() + 1);
+            if (next != baseIndex) {
+                baseIndex = next;
                 selections.clear();
                 partIndex = 0;
-            });
-            var parts = HouseComposer.parts(base);
-            String part = parts.get(partIndex);
-            cycleRow(x, 61, panel, partLabel(part), delta -> partIndex = Math.floorMod(partIndex + delta, parts.size()));
-            var donors = ClientSampleStore.get().filter(HouseComposer.donorCategory(part), "", false);
-            var donor = selections.get(part);
-            var label = donor == null ? Component.translatable("screen.build_samples.compose.original") : Component.literal(donor.toString());
-            cycleRow(x, 85, panel, label, delta -> {
-                int current = -1;
-                for (int i = 0; i < donors.size(); i++) {
-                    if (donors.get(i).id().equals(donor)) {
-                        current = i;
-                        break;
-                    }
-                }
-                int next = Math.floorMod(current + 1 + delta, donors.size() + 1);
-                if (next == 0) {
-                    selections.remove(part);
-                } else {
-                    selections.put(part, donors.get(next - 1).id());
-                }
-            });
-
-            addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.start_preview"),
-                    btn -> preview()).bounds(x, 115, half, 20).build());
-            addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.mix"),
-                    btn -> editMaterials()).bounds(x + half + 4, 115, half, 20).build());
-
-            var id = new EditBox(font, x, 145, panel, 20, Component.translatable("screen.build_samples.capture.id"));
-            id.setMaxLength(128);
-            id.setHint(Component.translatable("screen.build_samples.compose.save_hint"));
-            id.setValue(saveId);
-            id.setResponder(value -> saveId = value);
-            addRenderableWidget(id);
-            addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.compose.save"),
-                    btn -> save()).bounds(x, 169, panel, 20).build());
+            }
+        });
+        var parts = HouseComposer.parts(base());
+        String part = parts.get(partIndex);
+        int y = TOP + ROW;
+        if (baseIndex == 0) {
+            sizeRow(x, y, half, "width", tofuSpec.width(),
+                    delta -> resize(tofuSpec.withWidth(tofuSpec.width() + delta), part));
+            sizeRow(x + half + 4, y, half, "depth", tofuSpec.depth(),
+                    delta -> resize(tofuSpec.withDepth(tofuSpec.depth() + delta), part));
+            y += ROW;
+            sizeRow(x, y, half, "floor_height", tofuSpec.floorHeight(),
+                    delta -> resize(tofuSpec.withFloorHeight(tofuSpec.floorHeight() + delta), part));
+            sizeRow(x + half + 4, y, half, "floors", tofuSpec.floors(),
+                    delta -> resize(tofuSpec.withFloors(tofuSpec.floors() + delta), part));
+            y += ROW;
         }
+        cycleRow(x, y, panel, partLabel(part), delta -> partIndex = Math.floorMod(partIndex + delta, parts.size()));
+        y += ROW;
+        var donors = ClientSampleStore.get().filter(HouseComposer.donorCategory(part), "", false);
+        var donor = selections.get(part);
+        var label = donor == null ? Component.translatable(COMPOSE_KEY + "original") : Component.literal(donor.toString());
+        cycleRow(x, y, panel, label, delta -> {
+            int current = -1;
+            for (int i = 0; i < donors.size(); i++) {
+                if (donors.get(i).id().equals(donor)) {
+                    current = i;
+                    break;
+                }
+            }
+            int next = Math.floorMod(current + 1 + delta, donors.size() + 1);
+            if (next == 0) {
+                selections.remove(part);
+            } else {
+                selections.put(part, donors.get(next - 1).id());
+            }
+        });
+        y += ROW;
+
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.start_preview"),
+                btn -> preview()).bounds(x, y, half, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.mix"),
+                btn -> editMaterials()).bounds(x + half + 4, y, half, 20).build());
+        y += ROW;
+
+        var id = new EditBox(font, x, y, panel, 20, Component.translatable("screen.build_samples.capture.id"));
+        id.setMaxLength(128);
+        id.setHint(Component.translatable(COMPOSE_KEY + "save_hint"));
+        id.setValue(saveId);
+        id.setResponder(value -> saveId = value);
+        addRenderableWidget(id);
+        y += ROW;
+        addRenderableWidget(Button.builder(Component.translatable(COMPOSE_KEY + "save"),
+                btn -> save()).bounds(x, y, panel, 20).build());
+        statusY = y + ROW;
         addRenderableWidget(Button.builder(Component.translatable("gui.back"), btn -> onClose())
                 .bounds((width - backWidth) / 2, height - 27, backWidth, 20).build());
+    }
+
+    private void resize(Spec next, String displayedPart) {
+        if (next.equals(tofuSpec)) {
+            return;
+        }
+        var floors = new LinkedHashMap<String, Identifier>();
+        String nextDisplayedPart = displayedPart;
+        for (int story = 0; story < tofuSpec.floors(); story++) {
+            String oldPart = tofuSpec.floorPart(story);
+            var donor = selections.remove(oldPart);
+            if (story < next.floors()) {
+                String newPart = next.floorPart(story);
+                if (donor != null) {
+                    floors.put(newPart, donor);
+                }
+                if (displayedPart.equals(oldPart)) {
+                    nextDisplayedPart = newPart;
+                }
+            }
+        }
+        selections.putAll(floors);
+        tofuSpec = next;
+        tofuBase = TofuHousePattern.generate(next);
+        partIndex = Math.max(0, HouseComposer.parts(tofuBase).indexOf(nextDisplayedPart));
     }
 
     private void refreshPreview() {
@@ -112,10 +178,19 @@ final class HouseComposerScreen extends HousePreviewScreen {
     }
 
     private void cycleRow(int x, int y, int panel, Component label, IntConsumer cycle) {
-        addRenderableWidget(Button.builder(Component.literal("<"), btn -> cycle(cycle, -1)).bounds(x, y, 20, 20).build());
-        addRenderableWidget(Button.builder(label, btn -> cycle(cycle, 1)).bounds(x + 23, y, panel - 46, 20).build());
+        cycleRow(x, y, panel, 20, label, cycle);
+    }
+
+    private void sizeRow(int x, int y, int panel, String key, int value, IntConsumer cycle) {
+        cycleRow(x, y, panel, 14, Component.translatable(COMPOSE_KEY + key, value), cycle);
+    }
+
+    private void cycleRow(int x, int y, int panel, int arrow, Component label, IntConsumer cycle) {
+        int inset = arrow + 2;
+        addRenderableWidget(Button.builder(Component.literal("<"), btn -> cycle(cycle, -1)).bounds(x, y, arrow, 20).build());
+        addRenderableWidget(Button.builder(label, btn -> cycle(cycle, 1)).bounds(x + inset, y, panel - 2 * inset, 20).build());
         addRenderableWidget(Button.builder(Component.literal(">"), btn -> cycle(cycle, 1))
-                .bounds(x + panel - 20, y, 20, 20).build());
+                .bounds(x + panel - arrow, y, arrow, 20).build());
     }
 
     private void cycle(IntConsumer action, int delta) {
@@ -125,8 +200,9 @@ final class HouseComposerScreen extends HousePreviewScreen {
     }
 
     private Draft draft() {
-        return new Draft(base.id(), selections.entrySet().stream()
-                .map(entry -> new Selection(entry.getKey(), entry.getValue())).toList());
+        return new Draft(base().id(), selections.entrySet().stream()
+                .map(entry -> new Selection(entry.getKey(), entry.getValue())).toList(),
+                baseIndex == 0 ? Optional.of(tofuSpec) : Optional.empty());
     }
 
     private BuildingSample compose(Draft draft) {
@@ -198,18 +274,13 @@ final class HouseComposerScreen extends HousePreviewScreen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         graphics.fill(0, 0, width, height, 0xCC0B111C);
         graphics.centeredText(font, title, width / 2, 12, 0xFFFFFFFF);
-        if (base == null) {
-            graphics.centeredText(font, Component.translatable("screen.build_samples.compose.no_base"),
-                    width / 2, 47, 0xFFFFFFFF);
-        } else {
-            var feedback = ClientSampleStore.get().activeFeedback();
-            String localError = error.isEmpty() ? previewError : error;
-            String status = !localError.isEmpty() ? localError : feedback.map(ClientSampleStore.Feedback::message)
-                    .orElseGet(() -> Component.translatable("screen.build_samples.compose.changed", selections.size()).getString());
-            int color = !localError.isEmpty() || feedback.isPresent() && !feedback.get().success() ? 0xFFFF8888 : 0xFFFFFFFF;
-            graphics.centeredText(font, Component.literal(font.plainSubstrByWidth(status, controlsWidth)),
-                    controlsX + controlsWidth / 2, 197, color);
-        }
+        var feedback = ClientSampleStore.get().activeFeedback();
+        String localError = error.isEmpty() ? previewError : error;
+        String status = !localError.isEmpty() ? localError : feedback.map(ClientSampleStore.Feedback::message)
+                .orElseGet(() -> Component.translatable(COMPOSE_KEY + "changed", selections.size()).getString());
+        int color = !localError.isEmpty() || feedback.isPresent() && !feedback.get().success() ? 0xFFFF8888 : 0xFFFFFFFF;
+        graphics.centeredText(font, Component.literal(font.plainSubstrByWidth(status, controlsWidth)),
+                controlsX + controlsWidth / 2, statusY, color);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }
 

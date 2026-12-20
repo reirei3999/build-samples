@@ -8,6 +8,7 @@ import dev.buildsamples.placement.HouseComposer.Selection;
 import dev.buildsamples.placement.RepeatPlacement;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.placement.ScatterPlacement;
+import dev.buildsamples.placement.TofuHousePattern;
 import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -166,19 +167,28 @@ public final class BuildSamplesPayloads {
     }
 
     public record CompositionPayload(PlaceSamplePayload placement, List<Selection> selections,
-                                     Optional<Identifier> saveAs) implements CustomPacketPayload {
+                                     Optional<Identifier> saveAs, Optional<TofuHousePattern.Spec> tofuSpec)
+            implements CustomPacketPayload {
         public static final Type<CompositionPayload> TYPE =
                 new Type<>(Identifier.fromNamespaceAndPath("build_samples", "composition"));
         private static final StreamCodec<RegistryFriendlyByteBuf, Selection> SELECTION_CODEC = StreamCodec.composite(
                 ByteBufCodecs.stringUtf8(48), Selection::part,
                 Identifier.STREAM_CODEC, Selection::donor,
                 Selection::new);
+        private static final StreamCodec<RegistryFriendlyByteBuf, TofuHousePattern.Spec> TOFU_SPEC_CODEC =
+                StreamCodec.composite(
+                        ByteBufCodecs.VAR_INT, TofuHousePattern.Spec::width,
+                        ByteBufCodecs.VAR_INT, TofuHousePattern.Spec::depth,
+                        ByteBufCodecs.VAR_INT, TofuHousePattern.Spec::floorHeight,
+                        ByteBufCodecs.VAR_INT, TofuHousePattern.Spec::floors,
+                        TofuHousePattern.Spec::new);
         public static final StreamCodec<RegistryFriendlyByteBuf, CompositionPayload> STREAM_CODEC =
                 StreamCodec.composite(
                         PlaceSamplePayload.STREAM_CODEC, CompositionPayload::placement,
                         SELECTION_CODEC.apply(ByteBufCodecs.list(HouseComposer.MAX_SELECTIONS)),
                         CompositionPayload::selections,
                         ByteBufCodecs.optional(Identifier.STREAM_CODEC), CompositionPayload::saveAs,
+                        ByteBufCodecs.optional(TOFU_SPEC_CODEC), CompositionPayload::tofuSpec,
                         CompositionPayload::new);
 
         public CompositionPayload {
@@ -186,7 +196,7 @@ public final class BuildSamplesPayloads {
         }
 
         public Draft draft() {
-            return new Draft(placement.sampleId(), selections);
+            return new Draft(placement.sampleId(), selections, tofuSpec);
         }
 
         @Override
