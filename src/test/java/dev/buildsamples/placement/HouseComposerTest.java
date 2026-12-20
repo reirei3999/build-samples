@@ -13,10 +13,16 @@ import dev.buildsamples.api.BuildingSample.Category;
 import dev.buildsamples.api.BuildingSample.Cell;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.HouseComposer.Selection;
+import dev.buildsamples.placement.RoofDetails.Alignment;
+import dev.buildsamples.placement.RoofDetails.ChimneyStyle;
+import dev.buildsamples.placement.RoofDetails.DormerPosition;
+import dev.buildsamples.placement.RoofDetails.DormerStyle;
+import dev.buildsamples.placement.RoofDetails.Face;
 import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.ReplacementParser;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.SharedConstants;
@@ -253,6 +259,139 @@ class HouseComposerTest {
         var baseLower = base.cells().stream().filter(cell -> cell.offset().getY() < 5).toList();
         assertTrue(mixed.cells().containsAll(baseLower));
         assertTrue(mixed.cells().stream().filter(cell -> cell.part().equals("roof")).count() > 0);
+    }
+
+    @Test
+    void addsChimneyStylesAtSelectedRoofPositionsOnBothBases() {
+        var workshop = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(sample -> sample.id().getPath().equals("hip_roof_bay_workshop")).findFirst().orElseThrow();
+        var tofu = TofuHousePattern.generate(TofuHousePattern.Spec.DEFAULT);
+        for (var base : List.of(workshop, tofu)) {
+            var spec = base == tofu ? Optional.of(TofuHousePattern.Spec.DEFAULT)
+                    : Optional.<TofuHousePattern.Spec>empty();
+            var original = HouseComposer.compose(new Draft(base.id(), List.of(), spec), id -> base);
+            assertTrue(partCells(original, HouseComposer.CHIMNEY_PART).isEmpty());
+            assertTrue(partCells(original, HouseComposer.ATTIC_WINDOW_PART).isEmpty());
+            var westNorth = HouseComposer.compose(new Draft(base.id(), List.of(), spec, RoofDetails.NONE
+                    .withChimney(ChimneyStyle.BRICK, Alignment.NEGATIVE, Alignment.NEGATIVE)), id -> base);
+            var center = HouseComposer.compose(new Draft(base.id(), List.of(), spec, RoofDetails.NONE
+                    .withChimney(ChimneyStyle.STONE_BRICK, Alignment.CENTER, Alignment.CENTER)), id -> base);
+            var eastSouth = HouseComposer.compose(new Draft(base.id(), List.of(), spec, RoofDetails.NONE
+                    .withChimney(ChimneyStyle.TWIN_FLUE, Alignment.POSITIVE, Alignment.POSITIVE)), id -> base);
+            var westCells = partCells(westNorth, HouseComposer.CHIMNEY_PART);
+            var centerCells = partCells(center, HouseComposer.CHIMNEY_PART);
+            var eastCells = partCells(eastSouth, HouseComposer.CHIMNEY_PART);
+            assertTrue(westCells.stream().anyMatch(cell -> cell.state().is(Blocks.BRICKS)));
+            assertTrue(centerCells.stream().anyMatch(cell -> cell.state().is(Blocks.STONE_BRICKS)));
+            assertEquals(2, eastCells.stream().filter(cell -> cell.role().equals("trim")).count());
+            var west = westCells.getFirst().offset();
+            var east = eastCells.getFirst().offset();
+            assertTrue(west.getX() < east.getX());
+            assertTrue(west.getZ() < east.getZ());
+            assertOnRoof(original, westNorth, westCells);
+            assertOnRoof(original, center, centerCells);
+            assertOnRoof(original, eastSouth, eastCells);
+        }
+    }
+
+    @Test
+    void atticWindowsFollowFaceStyleAndPositionAndDoubleWhenThereIsRoom() {
+        var spec = new TofuHousePattern.Spec(9, 11, 5, 2);
+        var base = TofuHousePattern.generate(spec);
+        var left = dormer(spec, DormerStyle.GABLED, Face.NORTH, DormerPosition.LEFT);
+        var right = dormer(spec, DormerStyle.GABLED, Face.NORTH, DormerPosition.RIGHT);
+        var leftWindow = glazing(left).getFirst().offset();
+        var rightWindow = glazing(right).getFirst().offset();
+        assertTrue(leftWindow.getX() > rightWindow.getX());
+        assertEquals(1, leftWindow.getZ());
+        assertEquals(leftWindow.getZ(), rightWindow.getZ());
+        assertTrue(partCells(left, HouseComposer.ATTIC_WINDOW_PART).stream().anyMatch(cell ->
+                cell.state().is(Blocks.SPRUCE_SLAB) && cell.offset().getY() == leftWindow.getY() + 2));
+
+        var expectedFacing = Map.of(Face.NORTH, Direction.SOUTH, Face.EAST, Direction.WEST,
+                Face.SOUTH, Direction.NORTH, Face.WEST, Direction.EAST);
+        var expectedFront = Map.of(Face.NORTH, 1, Face.EAST, spec.width() - 2,
+                Face.SOUTH, spec.depth() - 2, Face.WEST, 1);
+        for (var face : Face.values()) {
+            var doubled = dormer(spec, DormerStyle.SHED, face, DormerPosition.DOUBLE);
+            var windows = glazing(doubled);
+            assertEquals(2, windows.size());
+            assertTrue(windows.stream().allMatch(cell -> {
+                var pos = cell.offset();
+                int front = face == Face.NORTH || face == Face.SOUTH ? pos.getZ() : pos.getX();
+                return front == expectedFront.get(face);
+            }));
+            var details = partCells(doubled, HouseComposer.ATTIC_WINDOW_PART);
+            assertTrue(details.stream().filter(cell -> cell.state().is(Blocks.SPRUCE_STAIRS)).allMatch(cell ->
+                    cell.state().getValue(BlockStateProperties.HORIZONTAL_FACING) == expectedFacing.get(face)));
+            assertOnRoof(base, doubled, details);
+            assertFalse(HouseComposer.parts(doubled).contains(HouseComposer.ATTIC_WINDOW_PART));
+            assertTrue(HouseComposer.bake(doubled, id("saved_dormer"), List.of()).cells().containsAll(details));
+        }
+    }
+
+    @Test
+    void seatsDormerOnBuiltInRoofAfterDonorSwap() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, sample -> sample));
+        var base = Identifier.parse("build_samples:hip_roof_bay_workshop");
+        var selections = List.of(new Selection("roof", Identifier.parse("build_samples:aincrad_gable_roof")));
+        var swapped = HouseComposer.compose(new Draft(base, selections), byId::get);
+        var details = RoofDetails.NONE.withDormer(DormerStyle.GABLED, Face.SOUTH, DormerPosition.CENTER);
+        var composed = HouseComposer.compose(new Draft(base, selections, Optional.empty(), details), byId::get);
+        assertEquals(1, glazing(composed).size());
+        assertOnRoof(swapped, composed, partCells(composed, HouseComposer.ATTIC_WINDOW_PART));
+        assertTrue(composed.cells().containsAll(swapped.cells()));
+    }
+
+    @Test
+    void narrowRoofsClampDoubleAndKeepBothDetailsWhenSpaceAllows() {
+        var spec = new TofuHousePattern.Spec(5, 5, 3, 1);
+        var details = RoofDetails.NONE.withDormer(DormerStyle.GABLED, Face.WEST, DormerPosition.DOUBLE)
+                .withChimney(ChimneyStyle.TWIN_FLUE, Alignment.CENTER, Alignment.CENTER);
+        var base = TofuHousePattern.generate(spec);
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(), Optional.of(spec), details),
+                id -> base);
+        assertEquals(1, glazing(mixed).size());
+        assertEquals(2, partCells(mixed, HouseComposer.CHIMNEY_PART).stream()
+                .filter(cell -> cell.role().equals("trim")).count());
+        assertOnRoof(base, mixed, partCells(mixed, HouseComposer.ATTIC_WINDOW_PART));
+        assertOnRoof(base, mixed, partCells(mixed, HouseComposer.CHIMNEY_PART));
+    }
+
+    @Test
+    void rejectsRoofDetailsThatExceedTheSampleOffsetLimit() {
+        var base = new BuildingSample(id("high_roof"), Category.OTHER, List.of(new Cell(
+                new BlockPos(0, BuildingSample.MAX_CELLS - 1, 0), Blocks.STONE.defaultBlockState(), "roof", "roof")));
+        var off = HouseComposer.compose(new Draft(base.id(), List.of()), id -> base);
+        assertEquals(base.cells(), off.cells());
+        var details = RoofDetails.NONE.withChimney(ChimneyStyle.BRICK, Alignment.CENTER, Alignment.CENTER);
+        assertThrows(IllegalArgumentException.class, () ->
+                HouseComposer.compose(new Draft(base.id(), List.of(), Optional.empty(), details), id -> base));
+    }
+
+    private static BuildingSample dormer(TofuHousePattern.Spec spec, DormerStyle style, Face face,
+                                         DormerPosition position) {
+        var draft = new Draft(TofuHousePattern.ID, List.of(), Optional.of(spec),
+                RoofDetails.NONE.withDormer(style, face, position));
+        return HouseComposer.compose(draft, id -> { throw new AssertionError(id); });
+    }
+
+    private static List<Cell> glazing(BuildingSample sample) {
+        return partCells(sample, HouseComposer.ATTIC_WINDOW_PART).stream()
+                .filter(cell -> cell.role().equals("window") && cell.state().is(Blocks.GLASS)).toList();
+    }
+
+    private static List<Cell> partCells(BuildingSample sample, String part) {
+        return sample.cells().stream().filter(cell -> cell.part().equals(part)).toList();
+    }
+
+    private static void assertOnRoof(BuildingSample base, BuildingSample composed, List<Cell> details) {
+        var roofColumns = base.cells().stream().filter(cell -> cell.part().equals("roof") || cell.role().equals("roof"))
+                .map(cell -> cell.offset().atY(0)).collect(Collectors.toSet());
+        assertFalse(details.isEmpty());
+        assertTrue(details.stream().allMatch(cell -> roofColumns.contains(cell.offset().atY(0))));
+        assertTrue(composed.validate().isSuccess());
     }
 
     private static Identifier id(String path) {

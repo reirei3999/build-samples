@@ -7,11 +7,16 @@ import dev.buildsamples.client.GhostPreviewState;
 import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.HouseComposer.Selection;
+import dev.buildsamples.placement.RoofDetails;
+import dev.buildsamples.placement.RoofDetails.Alignment;
+import dev.buildsamples.placement.RoofDetails.ChimneyStyle;
+import dev.buildsamples.placement.RoofDetails.DormerStyle;
 import dev.buildsamples.placement.TofuHousePattern;
 import dev.buildsamples.placement.TofuHousePattern.Spec;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.IntConsumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -23,13 +28,16 @@ import net.minecraft.resources.Identifier;
 
 final class HouseComposerScreen extends HousePreviewScreen {
     private static final String COMPOSE_KEY = "screen.build_samples.compose.";
-    private static final int TOP = 27;
-    private static final int ROW = 22;
+    private static final int TOP = 23;
+    private static final int ROW = 20;
+    private static final int CONTROL_HEIGHT = 18;
     private final Screen parent;
     private final List<BuildingSample> bases;
     private final LinkedHashMap<String, Identifier> selections = new LinkedHashMap<>();
     private BuildingSample tofuBase = TofuHousePattern.generate(Spec.DEFAULT);
     private Spec tofuSpec = Spec.DEFAULT;
+    private RoofDetails roofDetails = RoofDetails.NONE;
+    private boolean roofTab;
     private int baseIndex;
     private int partIndex;
     private String saveId = "";
@@ -47,6 +55,7 @@ final class HouseComposerScreen extends HousePreviewScreen {
         var state = GhostPreviewState.get();
         if (state.composition() != null) {
             var draft = state.composition();
+            roofDetails = draft.roofDetails();
             if (draft.tofuSpec().isPresent()) {
                 tofuSpec = draft.tofuSpec().orElseThrow();
                 tofuBase = TofuHousePattern.generate(tofuSpec);
@@ -75,9 +84,40 @@ final class HouseComposerScreen extends HousePreviewScreen {
         int panel = controlsWidth = controls.width();
         int half = (panel - 4) / 2;
         refreshPreview();
+        tab(x, half, "house_parts", false);
+        tab(x + half + 4, half, "roof_details", true);
+        int y = roofTab ? roofRows(x, TOP + ROW, panel, half) : houseRows(x, TOP + ROW, panel, half);
+
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.start_preview"),
+                btn -> preview()).bounds(x, y, half, CONTROL_HEIGHT).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.mix"),
+                btn -> editMaterials()).bounds(x + half + 4, y, half, CONTROL_HEIGHT).build());
+        y += ROW;
+
+        var id = new EditBox(font, x, y, panel, CONTROL_HEIGHT, Component.translatable("screen.build_samples.capture.id"));
+        id.setMaxLength(128);
+        id.setHint(Component.translatable(COMPOSE_KEY + "save_hint"));
+        id.setValue(saveId);
+        id.setResponder(value -> saveId = value);
+        addRenderableWidget(id);
+        y += ROW;
+        addRenderableWidget(Button.builder(Component.translatable(COMPOSE_KEY + "save"),
+                btn -> save()).bounds(x, y, panel, CONTROL_HEIGHT).build());
+        statusY = y + ROW;
+        addRenderableWidget(Button.builder(Component.translatable("gui.back"), btn -> onClose())
+                .bounds((width - backWidth) / 2, height - 27, backWidth, 20).build());
+    }
+
+    private void tab(int x, int width, String key, boolean roof) {
+        var tab = addRenderableWidget(Button.builder(Component.translatable(COMPOSE_KEY + key),
+                btn -> cycle(delta -> roofTab = roof, 0)).bounds(x, TOP, width, CONTROL_HEIGHT).build());
+        tab.active = roofTab != roof;
+    }
+
+    private int houseRows(int x, int y, int panel, int half) {
         var baseLabel = baseIndex == 0 ? Component.translatable(COMPOSE_KEY + "tofu_house")
                 : Component.literal(base().id().toString());
-        cycleRow(x, TOP, panel, Component.translatable(COMPOSE_KEY + "base", baseLabel), delta -> {
+        cycleRow(x, y, panel, Component.translatable(COMPOSE_KEY + "base", baseLabel), delta -> {
             int next = Math.floorMod(baseIndex + delta, bases.size() + 1);
             if (next != baseIndex) {
                 baseIndex = next;
@@ -87,7 +127,7 @@ final class HouseComposerScreen extends HousePreviewScreen {
         });
         var parts = HouseComposer.parts(base());
         String part = parts.get(partIndex);
-        int y = TOP + ROW;
+        y += ROW;
         if (baseIndex == 0) {
             sizeRow(x, y, half, "width", tofuSpec.width(),
                     delta -> resize(tofuSpec.withWidth(tofuSpec.width() + delta), part));
@@ -120,26 +160,59 @@ final class HouseComposerScreen extends HousePreviewScreen {
                 selections.put(part, donors.get(next - 1).id());
             }
         });
-        y += ROW;
+        return y + ROW;
+    }
 
-        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.start_preview"),
-                btn -> preview()).bounds(x, y, half, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("screen.build_samples.mix"),
-                btn -> editMaterials()).bounds(x + half + 4, y, half, 20).build());
+    private int roofRows(int x, int y, int panel, int half) {
+        var chimney = roofDetails.chimney();
+        var chimneyX = roofDetails.chimneyX();
+        var chimneyZ = roofDetails.chimneyZ();
+        cycleRow(x, y, panel, roofStyle(HouseComposer.CHIMNEY_PART, chimney),
+                delta -> roofDetails = roofDetails.withChimney(next(chimney, delta), chimneyX, chimneyZ));
         y += ROW;
+        if (chimney != ChimneyStyle.NONE) {
+            cycleRow(x, y, half, 14, alignmentLabel(chimneyX, "x", "west", "east"),
+                    delta -> roofDetails = roofDetails.withChimney(chimney, next(chimneyX, delta), chimneyZ));
+            cycleRow(x + half + 4, y, half, 14, alignmentLabel(chimneyZ, "z", "north", "south"),
+                    delta -> roofDetails = roofDetails.withChimney(chimney, chimneyX, next(chimneyZ, delta)));
+            y += ROW;
+        }
+        var dormer = roofDetails.dormer();
+        var face = roofDetails.dormerFace();
+        var position = roofDetails.dormerPosition();
+        cycleRow(x, y, panel, roofStyle(HouseComposer.ATTIC_WINDOW_PART, dormer),
+                delta -> roofDetails = roofDetails.withDormer(next(dormer, delta), face, position));
+        y += ROW;
+        if (dormer != DormerStyle.NONE) {
+            cycleRow(x, y, half, 14, enumLabel(face),
+                    delta -> roofDetails = roofDetails.withDormer(dormer, next(face, delta), position));
+            cycleRow(x + half + 4, y, half, 14, enumLabel(position),
+                    delta -> roofDetails = roofDetails.withDormer(dormer, face, next(position, delta)));
+            y += ROW;
+        }
+        return y;
+    }
 
-        var id = new EditBox(font, x, y, panel, 20, Component.translatable("screen.build_samples.capture.id"));
-        id.setMaxLength(128);
-        id.setHint(Component.translatable(COMPOSE_KEY + "save_hint"));
-        id.setValue(saveId);
-        id.setResponder(value -> saveId = value);
-        addRenderableWidget(id);
-        y += ROW;
-        addRenderableWidget(Button.builder(Component.translatable(COMPOSE_KEY + "save"),
-                btn -> save()).bounds(x, y, panel, 20).build());
-        statusY = y + ROW;
-        addRenderableWidget(Button.builder(Component.translatable("gui.back"), btn -> onClose())
-                .bounds((width - backWidth) / 2, height - 27, backWidth, 20).build());
+    private static Component roofStyle(String part, Enum<?> style) {
+        return Component.translatable(COMPOSE_KEY + "detail_style", partLabel(part), enumLabel(style));
+    }
+
+    private static Component alignmentLabel(Alignment alignment, String axis, String negative, String positive) {
+        String key = switch (alignment) {
+            case NEGATIVE -> negative;
+            case CENTER -> "center";
+            case POSITIVE -> positive;
+        };
+        return Component.translatable(COMPOSE_KEY + "axis_" + axis, Component.translatable(COMPOSE_KEY + key));
+    }
+
+    private static Component enumLabel(Enum<?> value) {
+        return Component.translatable(COMPOSE_KEY + value.name().toLowerCase(Locale.ROOT));
+    }
+
+    private static <E extends Enum<E>> E next(E value, int delta) {
+        var options = value.getDeclaringClass().getEnumConstants();
+        return options[Math.floorMod(value.ordinal() + delta, options.length)];
     }
 
     private void resize(Spec next, String displayedPart) {
@@ -187,10 +260,12 @@ final class HouseComposerScreen extends HousePreviewScreen {
 
     private void cycleRow(int x, int y, int panel, int arrow, Component label, IntConsumer cycle) {
         int inset = arrow + 2;
-        addRenderableWidget(Button.builder(Component.literal("<"), btn -> cycle(cycle, -1)).bounds(x, y, arrow, 20).build());
-        addRenderableWidget(Button.builder(label, btn -> cycle(cycle, 1)).bounds(x + inset, y, panel - 2 * inset, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("<"), btn -> cycle(cycle, -1))
+                .bounds(x, y, arrow, CONTROL_HEIGHT).build());
+        addRenderableWidget(Button.builder(label, btn -> cycle(cycle, 1))
+                .bounds(x + inset, y, panel - 2 * inset, CONTROL_HEIGHT).build());
         addRenderableWidget(Button.builder(Component.literal(">"), btn -> cycle(cycle, 1))
-                .bounds(x + panel - arrow, y, arrow, 20).build());
+                .bounds(x + panel - arrow, y, arrow, CONTROL_HEIGHT).build());
     }
 
     private void cycle(IntConsumer action, int delta) {
@@ -202,7 +277,7 @@ final class HouseComposerScreen extends HousePreviewScreen {
     private Draft draft() {
         return new Draft(base().id(), selections.entrySet().stream()
                 .map(entry -> new Selection(entry.getKey(), entry.getValue())).toList(),
-                baseIndex == 0 ? Optional.of(tofuSpec) : Optional.empty());
+                baseIndex == 0 ? Optional.of(tofuSpec) : Optional.empty(), roofDetails);
     }
 
     private BuildingSample compose(Draft draft) {
@@ -250,8 +325,8 @@ final class HouseComposerScreen extends HousePreviewScreen {
     }
 
     static Component partLabel(String part) {
-        if (part.equals(HouseComposer.CHIMNEY_PART)) {
-            return Component.translatable("screen.build_samples.compose.chimney");
+        if (part.equals(HouseComposer.CHIMNEY_PART) || part.equals(HouseComposer.ATTIC_WINDOW_PART)) {
+            return Component.translatable(COMPOSE_KEY + part);
         }
         if (part.equals("roof")) {
             return Component.translatable("category.build_samples.roof");

@@ -21,6 +21,12 @@ import dev.buildsamples.network.BuildSamplesPayloads.SchematicFilesPayload;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.HouseComposer.Selection;
 import dev.buildsamples.placement.RepeatPlacement;
+import dev.buildsamples.placement.RoofDetails;
+import dev.buildsamples.placement.RoofDetails.Alignment;
+import dev.buildsamples.placement.RoofDetails.ChimneyStyle;
+import dev.buildsamples.placement.RoofDetails.DormerPosition;
+import dev.buildsamples.placement.RoofDetails.DormerStyle;
+import dev.buildsamples.placement.RoofDetails.Face;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.placement.TofuHousePattern;
@@ -96,6 +102,21 @@ class BuildSamplesPayloadsTest {
         assertEquals(new Draft(existing, List.of()), check(CompositionPayload.STREAM_CODEC, new CompositionPayload(
                 new PlaceSamplePayload(existing, BlockPos.ZERO, Rotation.NONE, Mirror.NONE, List.of()),
                 List.of(), Optional.empty(), Optional.empty())).draft());
+    }
+
+    @Test
+    void compositionPayloadPreservesRoofDetailPlacementWhenPlacingAndSaving() {
+        var details = new RoofDetails(ChimneyStyle.TWIN_FLUE, Alignment.NEGATIVE, Alignment.POSITIVE,
+                DormerStyle.SHED, Face.EAST, DormerPosition.DOUBLE);
+        var draft = new Draft(TofuHousePattern.ID, List.of(), Optional.of(TofuHousePattern.Spec.DEFAULT), details);
+        var placement = new PlaceSamplePayload(draft.base(), new BlockPos(1, 2, 3), Rotation.CLOCKWISE_90,
+                Mirror.FRONT_BACK, List.of());
+        var placed = check(CompositionPayload.STREAM_CODEC, new CompositionPayload(placement,
+                draft.selections(), Optional.empty(), draft.tofuSpec(), details));
+        var saved = check(CompositionPayload.STREAM_CODEC, new CompositionPayload(placement,
+                draft.selections(), Optional.of(Identifier.parse("custom:roof_details")), draft.tofuSpec(), details));
+        assertEquals(draft, placed.draft());
+        assertEquals(draft, saved.draft());
     }
 
     private static <T> T check(StreamCodec<RegistryFriendlyByteBuf, T> codec, T expected) {

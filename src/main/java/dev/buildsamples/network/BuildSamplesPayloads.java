@@ -6,6 +6,12 @@ import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.HouseComposer.Selection;
 import dev.buildsamples.placement.RepeatPlacement;
+import dev.buildsamples.placement.RoofDetails;
+import dev.buildsamples.placement.RoofDetails.Alignment;
+import dev.buildsamples.placement.RoofDetails.ChimneyStyle;
+import dev.buildsamples.placement.RoofDetails.DormerPosition;
+import dev.buildsamples.placement.RoofDetails.DormerStyle;
+import dev.buildsamples.placement.RoofDetails.Face;
 import dev.buildsamples.placement.SampleTransform;
 import dev.buildsamples.placement.ScatterPlacement;
 import dev.buildsamples.placement.TofuHousePattern;
@@ -167,10 +173,11 @@ public final class BuildSamplesPayloads {
     }
 
     public record CompositionPayload(PlaceSamplePayload placement, List<Selection> selections,
-                                     Optional<Identifier> saveAs, Optional<TofuHousePattern.Spec> tofuSpec)
+                                     Optional<Identifier> saveAs, Optional<TofuHousePattern.Spec> tofuSpec,
+                                     RoofDetails roofDetails)
             implements CustomPacketPayload {
         public static final Type<CompositionPayload> TYPE =
-                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "composition"));
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "composition_v2"));
         private static final StreamCodec<RegistryFriendlyByteBuf, Selection> SELECTION_CODEC = StreamCodec.composite(
                 ByteBufCodecs.stringUtf8(48), Selection::part,
                 Identifier.STREAM_CODEC, Selection::donor,
@@ -182,6 +189,18 @@ public final class BuildSamplesPayloads {
                         ByteBufCodecs.VAR_INT, TofuHousePattern.Spec::floorHeight,
                         ByteBufCodecs.VAR_INT, TofuHousePattern.Spec::floors,
                         TofuHousePattern.Spec::new);
+        private static final StreamCodec<RegistryFriendlyByteBuf, RoofDetails> ROOF_DETAILS_CODEC = StreamCodec.of(
+                (buf, details) -> {
+                    buf.writeEnum(details.chimney());
+                    buf.writeEnum(details.chimneyX());
+                    buf.writeEnum(details.chimneyZ());
+                    buf.writeEnum(details.dormer());
+                    buf.writeEnum(details.dormerFace());
+                    buf.writeEnum(details.dormerPosition());
+                },
+                buf -> new RoofDetails(buf.readEnum(ChimneyStyle.class), buf.readEnum(Alignment.class),
+                        buf.readEnum(Alignment.class), buf.readEnum(DormerStyle.class), buf.readEnum(Face.class),
+                        buf.readEnum(DormerPosition.class)));
         public static final StreamCodec<RegistryFriendlyByteBuf, CompositionPayload> STREAM_CODEC =
                 StreamCodec.composite(
                         PlaceSamplePayload.STREAM_CODEC, CompositionPayload::placement,
@@ -189,14 +208,20 @@ public final class BuildSamplesPayloads {
                         CompositionPayload::selections,
                         ByteBufCodecs.optional(Identifier.STREAM_CODEC), CompositionPayload::saveAs,
                         ByteBufCodecs.optional(TOFU_SPEC_CODEC), CompositionPayload::tofuSpec,
+                        ROOF_DETAILS_CODEC, CompositionPayload::roofDetails,
                         CompositionPayload::new);
 
         public CompositionPayload {
             selections = List.copyOf(selections);
         }
 
+        public CompositionPayload(PlaceSamplePayload placement, List<Selection> selections,
+                                  Optional<Identifier> saveAs, Optional<TofuHousePattern.Spec> tofuSpec) {
+            this(placement, selections, saveAs, tofuSpec, RoofDetails.NONE);
+        }
+
         public Draft draft() {
-            return new Draft(placement.sampleId(), selections, tofuSpec);
+            return new Draft(placement.sampleId(), selections, tofuSpec, roofDetails);
         }
 
         @Override
