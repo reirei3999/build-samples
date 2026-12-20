@@ -32,6 +32,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -156,14 +158,18 @@ class TofuHousePatternTest {
                 .filter(sample -> sample.category() == Category.ROOF).toList();
         for (var spec : List.of(Spec.DEFAULT, new Spec(5, 9, 3, 1), new Spec(13, 12, 5, 2),
                 new Spec(17, 17, 6, 3), new Spec(17, 5, 4, 1))) {
-            assertEaveCoverage(TofuHousePattern.generate(spec), spec, "default");
+            assertEaveCoverage(TofuHousePattern.generate(spec), spec, "default", true);
             for (var donor : roofs) {
-                assertEaveCoverage(withRoof(spec, donor), spec, donor.id().toString());
+                boolean levelCorners = switch (donor.id().getPath()) {
+                    case "shallow_shed_roof", "market_lean_to_roof" -> false;
+                    default -> true;
+                };
+                assertEaveCoverage(withRoof(spec, donor), spec, donor.id().toString(), levelCorners);
             }
         }
     }
 
-    private static void assertEaveCoverage(BuildingSample sample, Spec spec, String roofName) {
+    private static void assertEaveCoverage(BuildingSample sample, Spec spec, String roofName, boolean levelCorners) {
         int eave = spec.eaveY() + 1;
         var roof = sample.cells().stream().filter(cell -> !cell.state().isAir()
                         && HouseComposer.isRoofPart(cell.part()))
@@ -177,7 +183,7 @@ class TofuHousePatternTest {
                 var pos = new BlockPos(x, eave, z);
                 if (fromX == 0 || fromZ == 0) {
                     assertTrue(projected.contains(pos), roofName + " " + spec + " missing overhang at " + pos);
-                    if (fromX + fromZ <= 1) {
+                    if (levelCorners && fromX + fromZ <= 1) {
                         assertTrue(roof.contains(pos), roofName + " " + spec + " exposed corner at " + pos);
                     }
                 } else if (fromX == 1 || fromZ == 1) {
@@ -222,6 +228,82 @@ class TofuHousePatternTest {
     }
 
     @Test
+    void bundledShedRoofsHaveAnUnbrokenPitchAndFramedWalls() {
+        var shallow = bundledRoof("shallow_shed_roof");
+        var leanTo = bundledRoof("market_lean_to_roof");
+        for (var spec : List.of(Spec.DEFAULT, new Spec(5, 9, 3, 1), new Spec(13, 12, 5, 2),
+                new Spec(17, 17, 6, 3), new Spec(17, 5, 4, 1))) {
+            assertSinglePitch(withRoof(spec, shallow), spec, true, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
+            assertSinglePitch(withRoof(spec, leanTo), spec, false, Blocks.SPRUCE_STAIRS, Blocks.SPRUCE_SLAB);
+        }
+    }
+
+    private static void assertSinglePitch(BuildingSample sample, Spec spec, boolean highAtMin, Block stairs, Block slab) {
+        boolean acrossX = spec.width() <= spec.depth();
+        int across = Math.min(spec.width(), spec.depth());
+        int along = Math.max(spec.width(), spec.depth());
+        int eave = spec.eaveY() + 1;
+        var upslope = acrossX ? Direction.EAST : Direction.SOUTH;
+        if (highAtMin) {
+            upslope = upslope.getOpposite();
+        }
+        var roof = sample.cells().stream().filter(cell -> HouseComposer.isRoofPart(cell.part())).toList();
+        var byPos = roof.stream().collect(Collectors.toMap(Cell::offset, Cell::state));
+        int previousY = eave;
+        int previousSurface = 2 * eave + 1;
+        int plaster = 0;
+        int timber = 0;
+        for (int step = 0; step <= across + 1; step++) {
+            int cross = highAtMin ? across - step : step - 1;
+            var first = acrossX ? topAt(roof, cross, -1) : topAt(roof, -1, cross);
+            var skin = first.state();
+            int y = first.offset().getY();
+            assertTrue(y >= previousY && y <= previousY + 1, "non-monotonic roof at course " + cross);
+            boolean pitched = skin.is(stairs);
+            assertTrue(pitched || skin.is(slab), "unexpected roof surface at " + first.offset());
+            if (pitched) {
+                assertEquals(upslope, skin.getValue(BlockStateProperties.HORIZONTAL_FACING));
+                assertEquals(Half.BOTTOM, skin.getValue(BlockStateProperties.HALF));
+            } else {
+                assertNotEquals(SlabType.TOP, skin.getValue(BlockStateProperties.SLAB_TYPE));
+            }
+            boolean fullSlab = !pitched && skin.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE;
+            int lowSurface = 2 * y + (fullSlab ? 2 : 1);
+            assertTrue(lowSurface >= previousSurface && lowSurface <= previousSurface + 1,
+                    "stepped roof surface at " + first.offset());
+            previousSurface = 2 * y + (pitched || fullSlab ? 2 : 1);
+            previousY = y;
+
+            for (int line = -1; line <= along; line++) {
+                var top = acrossX ? topAt(roof, cross, line) : topAt(roof, line, cross);
+                assertEquals(y, top.offset().getY(), "notch at " + top.offset());
+                assertEquals(skin, top.state(), "different skin in the same course at " + top.offset());
+                boolean overhang = line < 0 || line == along || cross < 0 || cross == across;
+                if (overhang) {
+                    if (!fullSlab && y > eave) {
+                        var soffit = byPos.get(top.offset().below());
+                        assertTrue(soffit.is(slab) && soffit.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.TOP);
+                    }
+                    assertFalse(byPos.containsKey(top.offset().below(2)), "bulky overhang at " + top.offset());
+                } else if (line == 0 || line == along - 1 || cross == 0 || cross == across - 1) {
+                    for (int fill = eave; fill < y; fill++) {
+                        var pos = top.offset().atY(fill);
+                        var wall = byPos.get(pos);
+                        assertTrue(wall != null && wall.isSolidRender(), "open shed wall at " + pos);
+                        assertTrue(wall.is(Blocks.CALCITE) || wall.is(Blocks.STRIPPED_SPRUCE_LOG), "unexpected wall at " + pos);
+                        if (cross == (highAtMin ? 0 : across - 1)) {
+                            plaster += wall.is(Blocks.CALCITE) ? 1 : 0;
+                            timber += wall.is(Blocks.STRIPPED_SPRUCE_LOG) ? 1 : 0;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(previousY > eave);
+        assertTrue(plaster > 0 && timber > 0, "high shed wall should have plaster and timber");
+    }
+
+    @Test
     void defaultAndBrickGablesHaveMirroredStairsAndAnUnbrokenRidge() {
         var spec = Spec.DEFAULT;
         var base = TofuHousePattern.generate(spec);
@@ -248,9 +330,9 @@ class TofuHousePatternTest {
     }
 
     @Test
-    void editedBundledGablesKeepTheDonorBlocksAndCloseTheEnvelope() {
+    void editedBundledRoofsKeepTheDonorBlocksAndCloseTheEnvelope() {
         var spec = Spec.DEFAULT;
-        for (var name : List.of("brick_step_gable_roof", "gabled_dormer_roof")) {
+        for (var name : List.of("brick_step_gable_roof", "gabled_dormer_roof", "shallow_shed_roof", "market_lean_to_roof")) {
             var donor = bundledRoof(name);
             var edited = new BuildingSample(donor.id(), donor.category(), donor.cells().stream()
                     .map(cell -> cell.role().equals("roof")
@@ -259,6 +341,37 @@ class TofuHousePatternTest {
             var sample = withRoof(spec, edited);
             assertTrue(cells(sample, "roof").stream().anyMatch(cell -> cell.state().is(Blocks.GOLD_BLOCK)));
             assertEnvelope(sample, spec, name);
+        }
+    }
+
+    @Test
+    void shedBeamsAndPostTopsMixWithTheFrameButNotWithRoofOrTrim() {
+        for (var name : List.of("shallow_shed_roof", "market_lean_to_roof")) {
+            var spec = Spec.DEFAULT;
+            var composed = withRoof(spec, name);
+            var wallTimber = composed.cells().stream().filter(cell -> cell.offset().getY() > spec.eaveY()
+                    && cell.state().is(Blocks.STRIPPED_SPRUCE_LOG)).toList();
+            assertTrue(wallTimber.stream().anyMatch(cell ->
+                    cell.state().getValue(BlockStateProperties.AXIS) == Direction.Axis.Z), name);
+            var rules = ReplacementParser.parse("@part/frame=stone_bricks*60,mossy_stone_bricks*40", composed, null);
+            var mixed = HouseComposer.bake(composed, composed.id(), rules);
+            var mixedStates = mixed.cells().stream().collect(Collectors.toMap(Cell::offset, Cell::state));
+            for (var cell : wallTimber) {
+                var state = mixedStates.get(cell.offset());
+                assertTrue(state.is(Blocks.STONE_BRICKS) || state.is(Blocks.MOSSY_STONE_BRICKS),
+                        name + " " + cell.offset());
+            }
+            var plaster = cells(composed, HouseComposer.ROOF_SEAL_PART);
+            assertFalse(plaster.isEmpty(), name);
+            assertEquals(plaster, cells(mixed, HouseComposer.ROOF_SEAL_PART));
+            assertTrue(plaster.stream().allMatch(cell -> cell.state().is(Blocks.CALCITE)), name);
+
+            var roofRules = ReplacementParser.parse("@roof=brick_stairs @trim=oak_fence", composed, null);
+            var roofMixed = HouseComposer.bake(composed, composed.id(), roofRules);
+            assertTrue(cells(roofMixed, "roof").stream().anyMatch(cell -> cell.state().is(Blocks.BRICK_STAIRS)));
+            assertTrue(roofMixed.cells().stream().anyMatch(cell -> cell.state().is(Blocks.OAK_FENCE)));
+            assertEquals(wallTimber, cells(roofMixed, "frame"));
+            assertEquals(plaster, cells(roofMixed, HouseComposer.ROOF_SEAL_PART));
         }
     }
 
