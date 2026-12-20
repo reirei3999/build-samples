@@ -114,6 +114,20 @@ class HouseComposerTest {
     }
 
     @Test
+    void replacingTheBayWindowRoofPreservesItsLowerTrim() {
+        var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, s -> s));
+        var base = byId.get(Identifier.parse("build_samples:projecting_bay_window"));
+        var donor = Identifier.parse("build_samples:aincrad_gable_roof");
+        var mixed = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", donor))), byId::get);
+        var trim = base.cells().stream().filter(cell -> cell.role().equals("trim") && cell.offset().getY() == 0).toList();
+        assertEquals(8, trim.size());
+        assertTrue(mixed.cells().containsAll(trim));
+        assertEquals(5, mixed.cells().stream().filter(cell -> cell.part().equals("roof"))
+                .mapToInt(cell -> cell.offset().getY()).min().orElseThrow());
+    }
+
+    @Test
     void replacingTheWorkshopNorthWindowsLeavesTheDoorFrontUntouched() {
         var byId = SampleRegistry.loadBuiltIns().builtIns().stream()
                 .collect(Collectors.toMap(BuildingSample::id, s -> s));
