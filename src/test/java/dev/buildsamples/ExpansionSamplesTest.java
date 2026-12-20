@@ -26,9 +26,13 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.WallBannerBlock;
+import net.minecraft.world.level.block.WallSignBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -113,6 +117,35 @@ class ExpansionSamplesTest {
                 assertNotNull(partner, sample.id() + " missing bed half at " + cell.offset());
                 assertSame(state.setValue(AbstractBedBlock.PART, foot ? BedPart.HEAD : BedPart.FOOT), partner,
                         sample.id() + " mismatched bed half at " + cell.offset());
+            }
+        }
+    }
+
+    @Test
+    void wallAttachmentsHaveBackingBlocksWithinTheSample() {
+        for (var sample : expansion) {
+            var blocks = blocks(sample);
+            for (var cell : sample.cells()) {
+                var state = cell.state();
+                var block = state.getBlock();
+                String detail = sample.id() + " " + cell.offset();
+                if (state.is(Blocks.LADDER) || block instanceof WallSignBlock || block instanceof WallBannerBlock) {
+                    var facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+                    var backingPos = cell.offset().relative(facing.getOpposite());
+                    var backing = blocks.get(backingPos);
+                    assertNotNull(backing, detail);
+                    assertTrue(state.is(Blocks.LADDER)
+                            ? backing.isFaceSturdy(EmptyBlockGetter.INSTANCE, backingPos, facing)
+                            : backing.isSolid(), detail);
+                } else if (block instanceof MultifaceBlock) {
+                    for (var face : MultifaceBlock.availableFaces(state)) {
+                        var backingPos = cell.offset().relative(face);
+                        var backing = blocks.get(backingPos);
+                        assertNotNull(backing, detail);
+                        assertTrue(MultifaceBlock.canAttachTo(EmptyBlockGetter.INSTANCE, face, backingPos, backing),
+                                detail);
+                    }
+                }
             }
         }
     }
