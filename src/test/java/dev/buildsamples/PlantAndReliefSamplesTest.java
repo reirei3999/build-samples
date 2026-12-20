@@ -55,7 +55,8 @@ class PlantAndReliefSamplesTest {
             assertTrue(plants.stream().anyMatch(sample -> sample.id().getPath().contains(kind)), kind);
         }
         var shapes = plants.stream().map(sample -> sample.cells().stream()
-                .map(BuildingSample.Cell::offset).collect(Collectors.toSet())).collect(Collectors.toSet());
+                .collect(Collectors.toMap(BuildingSample.Cell::offset, BuildingSample.Cell::role)))
+                .collect(Collectors.toSet());
         assertEquals(plants.size(), shapes.size());
         for (var sample : plants) {
             assertEquals(sample, sample.validate().getOrThrow());
@@ -66,7 +67,8 @@ class PlantAndReliefSamplesTest {
                             && state.getValue(BlockStateProperties.PERSISTENT);
                     case "wood" -> MaterialPresets.woodFamilyOf(state.getBlock()).isPresent();
                     case "flower" -> state.getBlock() instanceof FlowerBlock;
-                    case "base", "trim", "light", "accent", "wall" -> !state.isAir();
+                    case "base", "trim", "light", "accent", "wall", "floor", "frame" -> !state.isAir();
+                    case "" -> state.is(Blocks.WATER);
                     default -> false;
                 };
                 assertTrue(valid, sample.id() + " " + cell);
