@@ -151,6 +151,43 @@ class TofuHousePatternTest {
     }
 
     @Test
+    void everyBundledRoofCoversTheOutsideOfTheWallTopCorners() {
+        var roofs = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .filter(sample -> sample.category() == Category.ROOF).toList();
+        for (var spec : List.of(Spec.DEFAULT, new Spec(5, 9, 3, 1), new Spec(13, 12, 5, 2),
+                new Spec(17, 17, 6, 3), new Spec(17, 5, 4, 1))) {
+            assertEaveCoverage(TofuHousePattern.generate(spec), spec, "default");
+            for (var donor : roofs) {
+                assertEaveCoverage(withRoof(spec, donor), spec, donor.id().toString());
+            }
+        }
+    }
+
+    private static void assertEaveCoverage(BuildingSample sample, Spec spec, String roofName) {
+        int eave = spec.eaveY() + 1;
+        var roof = sample.cells().stream().filter(cell -> !cell.state().isAir()
+                        && (cell.part().equals("roof") || HouseComposer.isRoofFramePart(cell.part())))
+                .map(Cell::offset).collect(Collectors.toSet());
+        var projected = roof.stream().filter(pos -> pos.getY() >= eave)
+                .map(pos -> pos.atY(eave)).collect(Collectors.toSet());
+        for (int x = -1; x <= spec.width(); x++) {
+            for (int z = -1; z <= spec.depth(); z++) {
+                int fromX = Math.min(x + 1, spec.width() - x);
+                int fromZ = Math.min(z + 1, spec.depth() - z);
+                var pos = new BlockPos(x, eave, z);
+                if (fromX == 0 || fromZ == 0) {
+                    assertTrue(projected.contains(pos), roofName + " " + spec + " missing overhang at " + pos);
+                    if (fromX + fromZ <= 1) {
+                        assertTrue(roof.contains(pos), roofName + " " + spec + " exposed corner at " + pos);
+                    }
+                } else if (fromX == 1 || fromZ == 1) {
+                    assertTrue(roof.contains(pos), roofName + " " + spec + " open wall-top at " + pos);
+                }
+            }
+        }
+    }
+
+    @Test
     void defaultAndBrickGablesHaveMirroredStairsAndAnUnbrokenRidge() {
         var spec = Spec.DEFAULT;
         var base = TofuHousePattern.generate(spec);

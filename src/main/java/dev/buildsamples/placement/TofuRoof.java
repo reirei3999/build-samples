@@ -90,59 +90,48 @@ final class TofuRoof {
             }
         }
         var counts = new LinkedHashMap<BlockState, Integer>();
+        var eaves = new LinkedHashMap<BlockState, Integer>();
         for (var cell : donor.cells()) {
             if (cell.state().isSolidRender()) {
                 counts.merge(cell.state(), 1, Integer::sum);
             }
+            if (cell.offset().getY() == minY && cell.role().equals("trim") && !cell.state().isAir()) {
+                eaves.merge(cell.state(), 1, Integer::sum);
+            }
         }
         var tile = counts.entrySet().stream().max(Map.Entry.comparingByValue())
                 .map(Map.Entry::getKey).orElseGet(() -> Blocks.DEEPSLATE_TILES.defaultBlockState());
-        return roof.seal(tile);
+        var fascia = eaves.entrySet().stream().max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey).orElse(tile);
+        return roof.seal(tile, fascia);
     }
 
-    private List<Cell> seal(BlockState tile) {
+    private List<Cell> seal(BlockState tile, BlockState fascia) {
         int firstY = spec.eaveY() + 1;
-        for (int x = OVERHANG; x < width - OVERHANG; x++) {
-            for (int z = OVERHANG; z < depth - OVERHANG; z++) {
-                if (columns[x][z] == null) {
-                    var column = columns[x][z] = new Column();
-                    var pos = new BlockPos(x - OVERHANG, firstY, z - OVERHANG);
-                    column.cells.put(firstY, new Cell(pos, tile, PART, PART));
-                }
-            }
-        }
-        for (int x : new int[]{0, width - 1}) {
-            for (int z : new int[]{0, depth - 1}) {
-                int innerX = Math.clamp(x, OVERHANG, width - OVERHANG - 1);
-                int innerZ = Math.clamp(z, OVERHANG, depth - OVERHANG - 1);
-                if (columns[innerX][z] == null && columns[x][innerZ] == null) {
-                    columns[x][z] = null;
-                }
-            }
-        }
+        boolean skirt = needsEaveSkirt(firstY);
+        var fasciaBacking = fascia.trySetValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
         var cells = new ArrayList<Cell>();
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < depth; z++) {
-                var column = columns[x][z];
-                if (column == null) {
-                    continue;
-                }
-                boolean overhang = x == 0 || x == width - 1 || z == 0 || z == depth - 1;
+                boolean overhang = isOverhang(x, z);
                 boolean wall = !overhang && (x == 1 || x == width - 2 || z == 1 || z == depth - 2);
-                int start = column.cells.firstKey();
-                int low = Math.min(Math.min(height(x - 1, z), height(x + 1, z)),
-                        Math.min(height(x, z - 1), height(x, z + 1)));
-                int bottom = wall ? firstY : Math.max(overhang ? firstY : firstY - 1, Math.min(start, low) - 1);
-                for (int y = bottom; y <= column.cells.lastKey(); y++) {
+                var column = columns[x][z];
+                int bottom = wall || (overhang && skirt) ? firstY
+                        : Math.max(overhang ? firstY : firstY - 1, supportY(x, z, firstY));
+                int start = height(x, z, firstY);
+                int top = column == null ? firstY : column.cells.lastKey();
+                for (int y = bottom; y <= top; y++) {
                     if (cells.size() >= BuildingSample.MAX_CELLS) {
                         throw new IllegalArgumentException("Roof exceeds " + BuildingSample.MAX_CELLS + " blocks");
                     }
                     var pos = new BlockPos(x - OVERHANG, y, z - OVERHANG);
-                    var donorCell = column.cells.get(y);
+                    var donorCell = column == null ? null : column.cells.get(y);
                     if (donorCell != null) {
                         var part = HouseComposer.isRoofFramePart(donorCell.part()) ? donorCell.part()
                                 : HouseComposer.isRoofFramePart(donorCell.role()) ? donorCell.role() : PART;
                         cells.add(new Cell(pos, donorCell.state(), part.equals(PART) ? PART : donorCell.role(), part));
+                    } else if (skirt && y == firstY && (overhang || wall)) {
+                        cells.add(new Cell(pos, overhang ? fascia : fasciaBacking, "trim", PART));
                     } else {
                         boolean gable = wall && y < start;
                         cells.add(new Cell(pos, gable ? TofuHousePattern.INFILL : tile, gable ? "wall" : PART, PART));
@@ -153,9 +142,40 @@ final class TofuRoof {
         return cells;
     }
 
-    private int height(int x, int z) {
-        if (x < 0 || x >= width || z < 0 || z >= depth || columns[x][z] == null) {
+    private boolean needsEaveSkirt(int firstY) {
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                if (isOverhang(x, z) && columns[x][z] == null) {
+                    return true;
+                }
+            }
+        }
+        for (int x : new int[]{0, width - 1}) {
+            for (int z : new int[]{0, depth - 1}) {
+                if (supportY(x, z, firstY) > firstY) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isOverhang(int x, int z) {
+        return x == 0 || x == width - 1 || z == 0 || z == depth - 1;
+    }
+
+    private int supportY(int x, int z, int firstY) {
+        return Math.min(height(x, z, firstY), Math.min(
+                Math.min(height(x - 1, z, firstY), height(x + 1, z, firstY)),
+                Math.min(height(x, z - 1, firstY), height(x, z + 1, firstY)))) - 1;
+    }
+
+    private int height(int x, int z, int firstY) {
+        if (x < 0 || x >= width || z < 0 || z >= depth) {
             return Integer.MAX_VALUE;
+        }
+        if (columns[x][z] == null) {
+            return isOverhang(x, z) ? Integer.MAX_VALUE : firstY;
         }
         return columns[x][z].cells.firstKey();
     }
