@@ -1,0 +1,99 @@
+package dev.buildsamples;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.registry.SampleRegistry;
+import dev.buildsamples.swap.MaterialPresets;
+import dev.buildsamples.swap.Replacement;
+import dev.buildsamples.swap.ReplacementParser;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Blocks;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class ExpansionSamplesTest {
+    private static List<BuildingSample> expansion;
+
+    @BeforeAll
+    static void bootstrap() throws IOException {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var builtIns = SampleRegistry.loadBuiltIns().builtIns().stream()
+                .collect(Collectors.toMap(BuildingSample::id, sample -> sample));
+        try (var input = ExpansionSamplesTest.class.getResourceAsStream(
+                "/data/build_samples/samples/expansion_80.json")) {
+            assertNotNull(input);
+            var reader = new InputStreamReader(input, StandardCharsets.UTF_8);
+            var json = JsonParser.parseReader(reader);
+            expansion = BuildingSample.CODEC.listOf().parse(JsonOps.INSTANCE, json).getOrThrow().stream()
+                    .map(sample -> {
+                        var registered = builtIns.get(sample.id());
+                        assertNotNull(registered, sample.id().toString());
+                        assertEquals(sample.category(), registered.category());
+                        assertEquals(sample.cells(), registered.cells().stream().map(cell ->
+                                new BuildingSample.Cell(cell.offset(), cell.state(), cell.role())).toList());
+                        return registered;
+                    }).toList();
+        }
+    }
+
+    @Test
+    void allMuseSamplesAreRegisteredWithValidCells() {
+        assertEquals(80, expansion.size());
+        assertEquals(6115, expansion.stream().mapToInt(sample -> sample.cells().size()).sum());
+        assertEquals(Map.of(Category.GATE, 8L, Category.TOWER, 8L, Category.ARCH, 8L, Category.BALCONY, 8L,
+                        Category.STAIR, 8L, Category.PLANT, 16L, Category.PROP, 24L),
+                expansion.stream().collect(Collectors.groupingBy(BuildingSample::category, Collectors.counting())));
+        for (var sample : expansion) {
+            assertTrue(sample.cells().stream().noneMatch(cell -> cell.state().isAir()), sample.id().toString());
+        }
+    }
+
+    @Test
+    void themesResolveEveryExpansionRoleWithoutBreakingBlockStates() {
+        var roles = expansion.stream().flatMap(sample -> sample.cells().stream()).map(BuildingSample.Cell::role)
+                .filter(role -> !role.isEmpty()).collect(Collectors.toSet());
+        var fixedBlocks = Set.of(Blocks.WATER, Blocks.IRON_BARS, Blocks.IRON_CHAIN, Blocks.WHEAT,
+                Blocks.GLOW_LICHEN);
+        assertTrue(MaterialPresets.themeNames().size() >= 7);
+        for (var name : MaterialPresets.themeNames()) {
+            var supported = new HashSet<String>();
+            for (var sample : expansion) {
+                var rules = ReplacementParser.parse(name, sample, null);
+                for (var cell : sample.cells()) {
+                    var state = Replacement.apply(rules, cell);
+                    String detail = name + " " + sample.id() + " " + cell.offset();
+                    assertFalse(state.isAir(), detail);
+                    if (cell.role().isEmpty() || fixedBlocks.contains(cell.state().getBlock())
+                            || cell.state().getBlock() instanceof BedBlock) {
+                        assertSame(cell.state(), state, detail);
+                    }
+                    assertEquals(cell.state().getValues().collect(Collectors.toSet()),
+                            state.getValues().collect(Collectors.toSet()), detail);
+                    if (rules.getFirst().replace(cell).isPresent()) {
+                        supported.add(cell.role());
+                    }
+                }
+            }
+            assertEquals(roles, supported, name);
+        }
+    }
+}
