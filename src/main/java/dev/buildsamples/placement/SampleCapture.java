@@ -3,9 +3,11 @@ package dev.buildsamples.placement;
 import dev.buildsamples.api.BuildingSample;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 
 public final class SampleCapture {
     private SampleCapture() {}
@@ -13,15 +15,20 @@ public final class SampleCapture {
     public static BuildingSample capture(ServerLevel level, Identifier id, BuildingSample.Category category,
                                          BlockPos from, BlockPos to) {
         var region = Region.checked(level, from, to);
-        return capture(level, id, category, region, region.min(), null);
+        return capture(level::getBlockState, id, category, region, region.min(), null);
     }
 
     public static BuildingSample captureEdit(ServerLevel level, BuildingSample original, BlockPos origin,
                                              BlockPos from, BlockPos to) {
-        return capture(level, original.id(), original.category(), Region.checked(level, from, to), origin, original);
+        return captureEdit(level::getBlockState, original, origin, Region.checked(level, from, to));
     }
 
-    private static BuildingSample capture(ServerLevel level, Identifier id, BuildingSample.Category category,
+    static BuildingSample captureEdit(Function<BlockPos, BlockState> states, BuildingSample original,
+                                      BlockPos origin, Region region) {
+        return capture(states, original.id(), original.category(), region, origin, original);
+    }
+
+    private static BuildingSample capture(Function<BlockPos, BlockState> states, Identifier id, BuildingSample.Category category,
                                           Region region, BlockPos origin, BuildingSample original) {
         var originalCells = new HashMap<BlockPos, BuildingSample.Cell>();
         if (original != null) {
@@ -29,7 +36,7 @@ public final class SampleCapture {
         }
         var cells = new ArrayList<BuildingSample.Cell>();
         for (BlockPos pos : region) {
-            var state = level.getBlockState(pos);
+            var state = states.apply(pos);
             if (state.isAir()) {
                 continue;
             }

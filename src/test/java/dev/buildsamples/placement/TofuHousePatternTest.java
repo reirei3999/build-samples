@@ -2,6 +2,7 @@ package dev.buildsamples.placement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -156,6 +157,23 @@ class TofuHousePatternTest {
         var brick = withRoof(spec, "brick_step_gable_roof");
         assertStraightGable(base, spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
         assertStraightGable(brick, spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB);
+    }
+
+    @Test
+    void recapturingUnchangedBundledGablesKeepsTheirProceduralRoofs() {
+        for (var name : List.of("brick_step_gable_roof", "gabled_dormer_roof")) {
+            var donor = bundledRoof(name);
+            var edit = SampleEditPlacement.beside(donor, new BlockPos(10, 60, 20), Direction.SOUTH);
+            var states = donor.cells().stream().collect(Collectors.toMap(
+                    cell -> cell.offset().offset(edit.origin()), Cell::state));
+            var captured = SampleCapture.captureEdit(
+                    pos -> states.getOrDefault(pos, Blocks.AIR.defaultBlockState()), donor, edit.origin(),
+                    new Region(edit.from(), edit.to()));
+
+            assertNotEquals(donor.cells(), captured.cells(), name);
+            assertEquals(Set.copyOf(donor.cells()), Set.copyOf(captured.cells()), name);
+            assertEquals(withRoof(Spec.DEFAULT, donor), withRoof(Spec.DEFAULT, captured), name);
+        }
     }
 
     @Test

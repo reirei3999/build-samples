@@ -50,7 +50,13 @@ final class TofuRoof {
     }
 
     private static boolean isUnmodifiedBuiltIn(BuildingSample donor) {
-        return BuildSamples.registry().findBuiltIn(donor.id()).filter(donor::equals).isPresent();
+        var original = BuildSamples.registry().findBuiltIn(donor.id()).orElse(null);
+        if (original == null || original.cells().size() != donor.cells().size()) {
+            return false;
+        }
+        var states = new HashMap<BlockPos, BlockState>();
+        original.cells().forEach(cell -> states.put(cell.offset(), cell.state()));
+        return donor.cells().stream().allMatch(cell -> cell.state().equals(states.get(cell.offset())));
     }
 
     private static List<Cell> fitColumns(Spec spec, BuildingSample donor) {
