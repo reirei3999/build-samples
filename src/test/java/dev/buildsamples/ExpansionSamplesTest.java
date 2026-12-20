@@ -26,10 +26,12 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
-import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -97,6 +99,25 @@ class ExpansionSamplesTest {
     }
 
     @Test
+    void bedHalvesMatchTheDirectionFromFootToHead() {
+        for (var sample : expansion) {
+            var blocks = blocks(sample);
+            for (var cell : sample.cells()) {
+                var state = cell.state();
+                if (!(state.getBlock() instanceof AbstractBedBlock)) {
+                    continue;
+                }
+                var facing = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+                boolean foot = state.getValue(AbstractBedBlock.PART) == BedPart.FOOT;
+                var partner = blocks.get(cell.offset().relative(foot ? facing : facing.getOpposite()));
+                assertNotNull(partner, sample.id() + " missing bed half at " + cell.offset());
+                assertSame(state.setValue(AbstractBedBlock.PART, foot ? BedPart.HEAD : BedPart.FOOT), partner,
+                        sample.id() + " mismatched bed half at " + cell.offset());
+            }
+        }
+    }
+
+    @Test
     void themesResolveEveryExpansionRoleWithoutBreakingBlockStates() {
         var roles = expansion.stream().flatMap(sample -> sample.cells().stream()).map(BuildingSample.Cell::role)
                 .filter(role -> !role.isEmpty()).collect(Collectors.toSet());
@@ -112,7 +133,7 @@ class ExpansionSamplesTest {
                     String detail = name + " " + sample.id() + " " + cell.offset();
                     assertFalse(state.isAir(), detail);
                     if (cell.role().isEmpty() || fixedBlocks.contains(cell.state().getBlock())
-                            || cell.state().getBlock() instanceof BedBlock) {
+                            || cell.state().getBlock() instanceof AbstractBedBlock) {
                         assertSame(cell.state(), state, detail);
                     }
                     assertEquals(cell.state().getValues().collect(Collectors.toSet()),
