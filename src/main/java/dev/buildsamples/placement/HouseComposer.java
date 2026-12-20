@@ -123,7 +123,8 @@ public final class HouseComposer {
     }
 
     public static BuildingSample compose(Draft draft, Function<Identifier, BuildingSample> find) {
-        var base = withParts(draft.tofuSpec().map(TofuHousePattern::generate)
+        var tofuSpec = draft.tofuSpec();
+        var base = withParts(tofuSpec.map(TofuHousePattern::generate)
                 .orElseGet(() -> find.apply(draft.base())));
         if (draft.selections().size() > MAX_SELECTIONS) {
             throw new IllegalArgumentException("Too many house part selections");
@@ -160,13 +161,28 @@ public final class HouseComposer {
             var target = slots.get(part);
             var donor = donors.get(part);
             switch (donor.category()) {
-                case ROOF, FLOOR -> fitHorizontal(result, part, target, donor);
+                case ROOF -> {
+                    if (tofuSpec.isPresent()) {
+                        for (var cell : TofuRoof.fit(tofuSpec.orElseThrow(), donor)) {
+                            add(result, part, cell.offset(), cell);
+                        }
+                    } else {
+                        fitHorizontal(result, part, target, donor);
+                    }
+                }
+                case FLOOR -> fitHorizontal(result, part, target, donor);
                 case WALL, WINDOW -> fitFace(result, part, target, donor);
                 default -> throw new IllegalArgumentException("Invalid house donor: " + donor.id());
             }
+            if (tofuSpec.isPresent() && donor.category() != Category.ROOF) {
+                for (Cell cell : target) {
+                    result.compute(cell.offset(), (pos, fitted) ->
+                            fitted == null || fitted.state().isAir() ? cell : fitted);
+                }
+            }
         });
         if (draft.roofDetails().enabled()) {
-            RoofDetailPlacement.add(result, draft.roofDetails());
+            RoofDetailPlacement.add(result, draft.roofDetails(), tofuSpec);
         }
         return new BuildingSample(base.id(), base.category(), List.copyOf(result.values()))
                 .validate().getOrThrow(IllegalArgumentException::new);

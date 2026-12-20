@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -26,12 +27,18 @@ final class RoofDetailPlacement {
     private final int minZ;
     private final int maxZ;
 
-    private RoofDetailPlacement(Map<BlockPos, Cell> cells) {
+    private RoofDetailPlacement(Map<BlockPos, Cell> cells, Optional<TofuHousePattern.Spec> tofuSpec) {
         this.cells = cells;
         var roof = new ArrayList<Cell>();
         int top = cells.keySet().stream().mapToInt(BlockPos::getY).max().orElseThrow();
         for (var cell : cells.values()) {
             var pos = column(cell.offset());
+            if (tofuSpec.isPresent()) {
+                var spec = tofuSpec.orElseThrow();
+                if (pos.getX() < 0 || pos.getX() >= spec.width() || pos.getZ() < 0 || pos.getZ() >= spec.depth()) {
+                    continue;
+                }
+            }
             if (cell.part().equals(HouseComposer.CHIMNEY_PART)
                     || cell.part().equals(HouseComposer.ATTIC_WINDOW_PART)) {
                 occupied.add(pos);
@@ -54,11 +61,11 @@ final class RoofDetailPlacement {
         maxZ = heights.keySet().stream().mapToInt(BlockPos::getZ).max().orElseThrow();
     }
 
-    static void add(Map<BlockPos, Cell> cells, RoofDetails details) {
+    static void add(Map<BlockPos, Cell> cells, RoofDetails details, Optional<TofuHousePattern.Spec> tofuSpec) {
         if (cells.isEmpty()) {
             return;
         }
-        var roof = new RoofDetailPlacement(cells);
+        var roof = new RoofDetailPlacement(cells, tofuSpec);
         if (details.chimney() != ChimneyStyle.NONE) {
             roof.chimney(details);
         }
