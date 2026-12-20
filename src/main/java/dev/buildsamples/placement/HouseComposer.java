@@ -22,18 +22,24 @@ import net.minecraft.world.level.block.StainedGlassBlock;
 public final class HouseComposer {
     public static final int MAX_SELECTIONS = 24;
     public static final String CHIMNEY_PART = "chimney";
+    public static final String ATTIC_WINDOW_PART = "attic_window";
 
     private HouseComposer() {}
 
     public record Selection(String part, Identifier donor) {}
 
-    public record Draft(Identifier base, List<Selection> selections, Optional<TofuHousePattern.Spec> tofuSpec) {
+    public record Draft(Identifier base, List<Selection> selections, Optional<TofuHousePattern.Spec> tofuSpec,
+                        RoofDetails roofDetails) {
         public Draft {
             selections = List.copyOf(selections);
         }
 
         public Draft(Identifier base, List<Selection> selections) {
             this(base, selections, Optional.empty());
+        }
+
+        public Draft(Identifier base, List<Selection> selections, Optional<TofuHousePattern.Spec> tofuSpec) {
+            this(base, selections, tofuSpec, RoofDetails.NONE);
         }
     }
 
@@ -86,7 +92,7 @@ public final class HouseComposer {
     }
 
     private static boolean isSwappablePart(String part) {
-        return !part.isEmpty() && !part.equals(CHIMNEY_PART);
+        return !part.isEmpty() && !part.equals(CHIMNEY_PART) && !part.equals(ATTIC_WINDOW_PART);
     }
 
     public static Category donorCategory(String part) {
@@ -159,6 +165,9 @@ public final class HouseComposer {
                 default -> throw new IllegalArgumentException("Invalid house donor: " + donor.id());
             }
         });
+        if (draft.roofDetails().enabled()) {
+            RoofDetailPlacement.add(result, draft.roofDetails());
+        }
         return new BuildingSample(base.id(), base.category(), List.copyOf(result.values()))
                 .validate().getOrThrow(IllegalArgumentException::new);
     }

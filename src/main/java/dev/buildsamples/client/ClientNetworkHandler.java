@@ -155,7 +155,7 @@ public final class ClientNetworkHandler {
                                  List<String> ruleTokens) {
         if (draft != null) {
             sendComposition(new CompositionPayload(new PlaceSamplePayload(draft.base(), origin, rotation, mirror, ruleTokens),
-                    draft.selections(), Optional.empty(), draft.tofuSpec()));
+                    draft.selections(), Optional.empty(), draft.tofuSpec(), draft.roofDetails()));
             return;
         }
         if (ClientPlayNetworking.canSend(PlaceSamplePayload.TYPE)) {
@@ -192,7 +192,7 @@ public final class ClientNetworkHandler {
     public static boolean sendSaveComposition(Draft draft, Identifier id, List<String> ruleTokens) {
         return sendComposition(new CompositionPayload(
                 new PlaceSamplePayload(draft.base(), BlockPos.ZERO, Rotation.NONE, Mirror.NONE, ruleTokens),
-                draft.selections(), Optional.of(id), draft.tofuSpec()));
+                draft.selections(), Optional.of(id), draft.tofuSpec(), draft.roofDetails()));
     }
 
     private static boolean sendComposition(CompositionPayload payload) {
