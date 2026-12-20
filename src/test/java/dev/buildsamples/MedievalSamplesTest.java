@@ -141,6 +141,23 @@ class MedievalSamplesTest {
     }
 
     @Test
+    void themesRecolorTheMasonryThatReplacedLanterns() {
+        var samples = catalog.builtIns().stream()
+                .collect(Collectors.toMap(sample -> sample.id().getPath(), sample -> sample));
+        var theme = List.of(MaterialPresets.find("theme_nether_citadel").orElseThrow());
+        var gate = samples.get("starting_city_gate");
+        var balcony = samples.get("dark_elf_lantern_balcony");
+        for (var pos : List.of(new BlockPos(1, 3, 0), new BlockPos(7, 3, 0))) {
+            var cell = gate.cells().stream().filter(candidate -> candidate.offset().equals(pos)).findFirst().orElseThrow();
+            assertSame(Blocks.POLISHED_BLACKSTONE_BRICKS, Replacement.apply(theme, cell).getBlock());
+        }
+        for (var pos : List.of(new BlockPos(0, 2, 2), new BlockPos(4, 2, 2))) {
+            var cell = balcony.cells().stream().filter(candidate -> candidate.offset().equals(pos)).findFirst().orElseThrow();
+            assertSame(Blocks.BLACKSTONE_WALL.withPropertiesOf(cell.state()), Replacement.apply(theme, cell));
+        }
+    }
+
+    @Test
     void scopedFamilySwapAndThemePreserveStairAndPaneShapes() {
         var stairs = Blocks.DEEPSLATE_TILE_STAIRS.defaultBlockState()
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST)
