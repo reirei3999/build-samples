@@ -141,6 +141,13 @@ class PlantAndReliefSamplesTest {
     }
 
     @Test
+    void deepRoofReliefStartsAtThePlacementOriginHeight() {
+        var roof = sample("roof_relief_deep");
+        var heights = roof.cells().stream().map(cell -> cell.offset().getY()).collect(Collectors.toSet());
+        assertEquals(Set.of(0, 1, 2, 3), heights);
+    }
+
+    @Test
     void editedOakLanternUsesEveryThemeLightPalette() {
         var oak = sample("ancient_fantasy_oak");
         assertEquals(211, oak.cells().size());
