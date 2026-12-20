@@ -240,8 +240,9 @@ final class TofuRoof {
                     for (int fill = eave; fill < y; fill++) {
                         boolean cap = fill == y - 1;
                         var state = highWall && cap ? highBeam : post ? TofuHousePattern.TIMBER : TofuHousePattern.INFILL;
-                        String part = !cap && post ? "frame" : HouseComposer.ROOF_SEAL_PART;
-                        String role = cap ? part : post ? "frame" : "wall";
+                        boolean timber = post || (highWall && cap);
+                        String part = timber ? "frame" : HouseComposer.ROOF_SEAL_PART;
+                        String role = timber || cap ? part : "wall";
                         cells.add(new Cell(pos.atY(fill), state, role, part));
                     }
                 } else if (!full && y > eave) {

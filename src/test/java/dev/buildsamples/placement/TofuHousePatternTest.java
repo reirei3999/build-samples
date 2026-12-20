@@ -345,6 +345,37 @@ class TofuHousePatternTest {
     }
 
     @Test
+    void shedBeamsAndPostTopsMixWithTheFrameButNotWithRoofOrTrim() {
+        for (var name : List.of("shallow_shed_roof", "market_lean_to_roof")) {
+            var spec = Spec.DEFAULT;
+            var composed = withRoof(spec, name);
+            var wallTimber = composed.cells().stream().filter(cell -> cell.offset().getY() > spec.eaveY()
+                    && cell.state().is(Blocks.STRIPPED_SPRUCE_LOG)).toList();
+            assertTrue(wallTimber.stream().anyMatch(cell ->
+                    cell.state().getValue(BlockStateProperties.AXIS) == Direction.Axis.Z), name);
+            var rules = ReplacementParser.parse("@part/frame=stone_bricks*60,mossy_stone_bricks*40", composed, null);
+            var mixed = HouseComposer.bake(composed, composed.id(), rules);
+            var mixedStates = mixed.cells().stream().collect(Collectors.toMap(Cell::offset, Cell::state));
+            for (var cell : wallTimber) {
+                var state = mixedStates.get(cell.offset());
+                assertTrue(state.is(Blocks.STONE_BRICKS) || state.is(Blocks.MOSSY_STONE_BRICKS),
+                        name + " " + cell.offset());
+            }
+            var plaster = cells(composed, HouseComposer.ROOF_SEAL_PART);
+            assertFalse(plaster.isEmpty(), name);
+            assertEquals(plaster, cells(mixed, HouseComposer.ROOF_SEAL_PART));
+            assertTrue(plaster.stream().allMatch(cell -> cell.state().is(Blocks.CALCITE)), name);
+
+            var roofRules = ReplacementParser.parse("@roof=brick_stairs @trim=oak_fence", composed, null);
+            var roofMixed = HouseComposer.bake(composed, composed.id(), roofRules);
+            assertTrue(cells(roofMixed, "roof").stream().anyMatch(cell -> cell.state().is(Blocks.BRICK_STAIRS)));
+            assertTrue(roofMixed.cells().stream().anyMatch(cell -> cell.state().is(Blocks.OAK_FENCE)));
+            assertEquals(wallTimber, cells(roofMixed, "frame"));
+            assertEquals(plaster, cells(roofMixed, HouseComposer.ROOF_SEAL_PART));
+        }
+    }
+
+    @Test
     void leanToRoofFrameCanBeMixedOnItsOwn() {
         var spec = Spec.DEFAULT;
         var composed = withRoof(spec, "market_lean_to_roof");
