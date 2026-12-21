@@ -10,20 +10,26 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.StainedGlassBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 public final class HouseComposer {
     public static final int MAX_SELECTIONS = 24;
     public static final String CHIMNEY_PART = "chimney";
     public static final String ATTIC_WINDOW_PART = "attic_window";
-    static final String ROOF_SEAL_PART = "roof_seal";
+    static final String GABLE_WALL_ROLE = "gable_wall";
 
     private HouseComposer() {}
 
@@ -97,7 +103,11 @@ public final class HouseComposer {
     }
 
     static boolean isRoofPart(String part) {
-        return part.equals("roof") || part.equals(ROOF_SEAL_PART) || isRoofFramePart(part);
+        return part.equals("roof") || part.equals("roof_seal") || isRoofFramePart(part);
+    }
+
+    static boolean isRoofCell(Cell cell) {
+        return isRoofPart(cell.part()) || cell.role().equals(GABLE_WALL_ROLE);
     }
 
     private static String slotPart(Cell cell) {
@@ -166,32 +176,35 @@ public final class HouseComposer {
             donors.put(part, donor);
         }
         var result = new LinkedHashMap<BlockPos, Cell>();
+        var roofDonor = donors.remove("roof");
         for (Cell cell : base.cells()) {
-            if (!donors.containsKey(slotPart(cell))) {
-                result.put(cell.offset(), cell);
+            if (roofDonor == null || !isRoofCell(cell)) {
+                result.put(cell.offset(), verticalPost(cell));
+            }
+        }
+        if (roofDonor != null) {
+            var footprint = tofuSpec.map(TofuRoof.Footprint::of)
+                    .orElseGet(() -> roofFootprint(slots.get("roof"), result.values().stream().toList()));
+            for (var cell : TofuRoof.fit(footprint, roofDonor)) {
+                add(result, cell.part(), cell.offset(), cell);
             }
         }
         donors.keySet().stream().sorted().forEach(part -> {
-            var target = slots.get(part);
+            var target = result.values().stream().filter(cell -> cell.part().equals(part)).toList();
+            if (target.isEmpty()) {
+                return;
+            }
+            target.forEach(cell -> result.remove(cell.offset()));
             var donor = donors.get(part);
             switch (donor.category()) {
-                case ROOF -> {
-                    if (tofuSpec.isPresent()) {
-                        for (var cell : TofuRoof.fit(tofuSpec.orElseThrow(), donor)) {
-                            add(result, cell.part(), cell.offset(), cell);
-                        }
-                    } else {
-                        fitHorizontal(result, part, target, donor);
-                    }
-                }
-                case FLOOR -> fitHorizontal(result, part, target, donor);
+                case FLOOR -> fitFloor(result, part, target, donor);
                 case WALL, WINDOW -> fitFace(result, part, target, donor);
                 default -> throw new IllegalArgumentException("Invalid house donor: " + donor.id());
             }
-            if (tofuSpec.isPresent() && donor.category() != Category.ROOF) {
-                for (Cell cell : target) {
+            for (Cell cell : target) {
+                if (tofuSpec.isPresent() || cell.role().equals(GABLE_WALL_ROLE) || donor.category() == Category.WINDOW) {
                     result.compute(cell.offset(), (pos, fitted) ->
-                            fitted == null || fitted.state().isAir() ? cell : fitted);
+                            fitted == null || donor.category() != Category.WINDOW && fitted.state().isAir() ? cell : fitted);
                 }
             }
         });
@@ -204,7 +217,20 @@ public final class HouseComposer {
 
     public static BuildingSample bake(BuildingSample composition, Identifier id, List<Replacement> rules) {
         return new BuildingSample(id, composition.category(), composition.cells().stream()
-                .map(cell -> new Cell(cell.offset(), Replacement.apply(rules, cell), cell.role(), cell.part())).toList());
+                .map(cell -> verticalPost(new Cell(cell.offset(), Replacement.apply(rules, cell),
+                        cell.role(), cell.part()))).toList());
+    }
+
+    private static TofuRoof.Footprint roofFootprint(List<Cell> roof, List<Cell> remaining) {
+        var bounds = Bounds.of(roof);
+        var facade = remaining.stream().filter(cell -> cell.offset().getY() < bounds.minY()
+                && isFacade(cell.role())).toList();
+        var walls = facade.isEmpty() ? bounds : Bounds.of(facade);
+        return new TofuRoof.Footprint(bounds.minX(), bounds.maxX(), bounds.minZ(), bounds.maxZ(), bounds.minY(),
+                Math.clamp(walls.minX(), bounds.minX(), bounds.maxX()),
+                Math.clamp(walls.maxX(), bounds.minX(), bounds.maxX()),
+                Math.clamp(walls.minZ(), bounds.minZ(), bounds.maxZ()),
+                Math.clamp(walls.maxZ(), bounds.minZ(), bounds.maxZ()));
     }
 
     private static boolean isFacade(String role) {
@@ -226,8 +252,8 @@ public final class HouseComposer {
         return min == east ? "east" : "west";
     }
 
-    private static void fitHorizontal(LinkedHashMap<BlockPos, Cell> result, String part, List<Cell> target,
-                                      BuildingSample donor) {
+    private static void fitFloor(LinkedHashMap<BlockPos, Cell> result, String part, List<Cell> target,
+                                 BuildingSample donor) {
         var source = Bounds.of(donor.cells());
         var dest = Bounds.of(target);
         var columns = new HashMap<PlanePoint, List<Cell>>();
@@ -235,19 +261,8 @@ public final class HouseComposer {
             var point = new PlanePoint(cell.offset().getX(), cell.offset().getZ());
             columns.computeIfAbsent(point, ignored -> new ArrayList<>()).add(cell);
         }
-        if (donor.category() == Category.FLOOR) {
-            for (Cell cell : target) {
-                addColumn(result, part, source, dest, columns, cell.offset().getX(), cell.offset().getZ());
-            }
-        } else {
-            if ((long) dest.width() * dest.depth() > BuildingSample.MAX_CELLS) {
-                throw new IllegalArgumentException("Roof footprint is too large");
-            }
-            for (int x = dest.minX(); x <= dest.maxX(); x++) {
-                for (int z = dest.minZ(); z <= dest.maxZ(); z++) {
-                    addColumn(result, part, source, dest, columns, x, z);
-                }
-            }
+        for (Cell cell : target) {
+            addColumn(result, part, source, dest, columns, cell.offset().getX(), cell.offset().getZ());
         }
     }
 
@@ -291,6 +306,10 @@ public final class HouseComposer {
         var glazing = window ? donorCells.stream().filter(HouseComposer::isGlazing).toList() : List.<Cell>of();
         if (window && glazing.isEmpty()) {
             glazing = donorCells.stream().filter(cell -> cell.role().equals("window")).toList();
+            if (glazing.isEmpty()) {
+                return;
+            }
+            donorCells = glazing;
         }
         var source = glazing.isEmpty() ? donorSurface : Bounds.of(glazing);
         var pixels = new HashMap<PlanePoint, List<Cell>>();
@@ -298,8 +317,17 @@ public final class HouseComposer {
             var pos = cell.offset();
             pixels.computeIfAbsent(new PlanePoint(pos.getX(), pos.getY()), ignored -> new ArrayList<>()).add(cell);
         }
+        var glazingRows = new TreeMap<Integer, TreeMap<Integer, Cell>>();
+        if (window) {
+            for (Cell cell : glazing) {
+                if (isGlazing(cell)) {
+                    var pos = cell.offset();
+                    glazingRows.computeIfAbsent(pos.getY(), ignored -> new TreeMap<>()).put(pos.getX(), cell);
+                }
+            }
+        }
         for (var section : window ? windowOpenings(normalized) : List.of(normalized)) {
-            fitFaceSection(result, part, section, outward, source, donorSurface.maxZ(), pixels);
+            fitFaceSection(result, part, section, outward, source, donorSurface.maxZ(), pixels, glazingRows);
         }
     }
 
@@ -364,24 +392,69 @@ public final class HouseComposer {
 
     private static void fitFaceSection(LinkedHashMap<BlockPos, Cell> result, String part, List<Cell> target,
                                        SampleTransform outward, Bounds source, int donorBack,
-                                       HashMap<PlanePoint, List<Cell>> pixels) {
+                                       HashMap<PlanePoint, List<Cell>> pixels,
+                                       TreeMap<Integer, TreeMap<Integer, Cell>> glazingRows) {
         var dest = Bounds.of(target);
-        var surface = new LinkedHashMap<PlanePoint, Integer>();
+        var surface = new LinkedHashMap<PlanePoint, Cell>();
+        var windowDepth = glazingRows.isEmpty() ? Set.<BlockPos>of()
+                : target.stream().map(Cell::offset).collect(Collectors.toSet());
         for (Cell cell : target) {
             var pos = cell.offset();
-            surface.merge(new PlanePoint(pos.getX(), pos.getY()), pos.getZ(), Math::min);
+            surface.merge(new PlanePoint(pos.getX(), pos.getY()), cell,
+                    (left, right) -> left.offset().getZ() <= right.offset().getZ() ? left : right);
         }
         for (var entry : surface.entrySet()) {
             int x = entry.getKey().first();
             int y = entry.getKey().second();
-            var pixel = pixels.get(new PlanePoint(scale(x, dest.minX(), dest.width(), source.minX(), source.width()),
-                    scale(y, dest.minY(), dest.height(), source.minY(), source.height())));
+            int sourceX = scale(x, dest.minX(), dest.width(), source.minX(), source.width());
+            int sourceY = scale(y, dest.minY(), dest.height(), source.minY(), source.height());
+            var receiver = entry.getValue();
+            int depth = receiver.offset().getZ();
+            if (!glazingRows.isEmpty()) {
+                var glass = closest(closest(glazingRows, sourceY), sourceX);
+                var fitted = outward.offset(receiver.offset());
+                add(result, part, fitted, transform(glass, outward));
+                clearWindowBacking(result, part, receiver.offset(), outward, windowDepth);
+                continue;
+            }
+            var pixel = pixels.get(new PlanePoint(sourceX, sourceY));
             if (pixel != null) {
                 for (Cell cell : pixel) {
-                    var fitted = new BlockPos(x, y, entry.getValue() + cell.offset().getZ() - donorBack);
-                    add(result, part, outward.offset(fitted), transform(cell, outward));
+                    var fitted = new BlockPos(x, y, depth + cell.offset().getZ() - donorBack);
+                    var turned = transform(cell, outward);
+                    if (receiver.role().equals(GABLE_WALL_ROLE)) {
+                        turned = new Cell(turned.offset(), turned.state(), GABLE_WALL_ROLE, part);
+                    }
+                    add(result, part, outward.offset(fitted), turned);
                 }
             }
+        }
+    }
+
+    private static <T> T closest(TreeMap<Integer, T> values, int key) {
+        var below = values.floorEntry(key);
+        var above = values.ceilingEntry(key);
+        return (below == null || above != null && above.getKey() - key < key - below.getKey()
+                ? above : below).getValue();
+    }
+
+    private static void clearWindowBacking(LinkedHashMap<BlockPos, Cell> result, String part, BlockPos surface,
+                                           SampleTransform outward, Set<BlockPos> windowDepth) {
+        var wallPart = "wall" + part.substring("window".length());
+        for (int z = surface.getZ() + 1; ; z++) {
+            var depth = new BlockPos(surface.getX(), surface.getY(), z);
+            var pos = outward.offset(depth);
+            var backing = result.get(pos);
+            if (backing == null && windowDepth.contains(depth)) {
+                add(result, "", pos, new Cell(pos, Blocks.AIR.defaultBlockState(), ""));
+                continue;
+            }
+            if (backing == null || !backing.state().isSolidRender()
+                    || !(backing.part().equals(wallPart) || (backing.part().isEmpty()
+                    && (backing.role().equals("wall") || backing.role().equals("frame") || backing.role().isEmpty())))) {
+                return;
+            }
+            result.put(pos, new Cell(pos, Blocks.AIR.defaultBlockState(), ""));
         }
     }
 
@@ -390,10 +463,18 @@ public final class HouseComposer {
     }
 
     private static void add(LinkedHashMap<BlockPos, Cell> result, String part, BlockPos pos, Cell source) {
-        result.putIfAbsent(pos, new Cell(pos, source.state(), source.role(), part));
+        result.putIfAbsent(pos, verticalPost(new Cell(pos, source.state(), source.role(), part)));
         if (result.size() > BuildingSample.MAX_CELLS) {
             throw new IllegalArgumentException("Composition exceeds " + BuildingSample.MAX_CELLS + " blocks");
         }
+    }
+
+    private static Cell verticalPost(Cell cell) {
+        if (!cell.role().equals("pillar") && !cell.role().equals("post")) {
+            return cell;
+        }
+        BlockState state = cell.state().trySetValue(BlockStateProperties.AXIS, Direction.Axis.Y);
+        return state == cell.state() ? cell : new Cell(cell.offset(), state, cell.role(), cell.part());
     }
 
     private static int scale(int coordinate, int destMin, int destSize, int sourceMin, int sourceSize) {

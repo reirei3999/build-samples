@@ -1,6 +1,5 @@
 package dev.buildsamples.placement;
 
-import dev.buildsamples.BuildSamples;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Cell;
 import dev.buildsamples.placement.TofuHousePattern.Spec;
@@ -9,240 +8,215 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
 
 final class TofuRoof {
     private static final String PART = "roof";
     private static final int OVERHANG = 1;
-    private final Spec spec;
-    private final Column[][] columns;
-    private final int width;
-    private final int depth;
-
-    private TofuRoof(Spec spec) {
-        this.spec = spec;
-        width = spec.width() + 2 * OVERHANG;
-        depth = spec.depth() + 2 * OVERHANG;
-        columns = new Column[width][depth];
-    }
+    private TofuRoof() {}
 
     static List<Cell> gable(Spec spec) {
-        return new Gable(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB).build(false);
+        return new Gable(Footprint.of(spec), Palette.house(Blocks.DEEPSLATE_TILE_STAIRS,
+                Blocks.DEEPSLATE_TILE_SLAB)).build(false);
     }
 
-    static List<Cell> fit(Spec spec, BuildingSample donor) {
-        return switch (donor.id().toString()) {
-            case "build_samples:brick_step_gable_roof" -> isUnmodifiedBuiltIn(donor)
-                    ? new Gable(spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB).build(false) : fitColumns(spec, donor);
-            case "build_samples:gabled_dormer_roof" -> isUnmodifiedBuiltIn(donor)
-                    ? new Gable(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB).build(true)
-                    : fitColumns(spec, donor);
-            case "build_samples:shallow_shed_roof" -> isUnmodifiedBuiltIn(donor)
-                    ? shed(spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB, true)
-                    : fitColumns(spec, donor);
-            case "build_samples:market_lean_to_roof" -> isUnmodifiedBuiltIn(donor)
-                    ? shed(spec, Blocks.SPRUCE_STAIRS, Blocks.SPRUCE_SLAB, false) : fitColumns(spec, donor);
-            default -> fitColumns(spec, donor);
-        };
-    }
-
-    private static boolean isUnmodifiedBuiltIn(BuildingSample donor) {
-        var original = BuildSamples.registry().findBuiltIn(donor.id()).orElse(null);
-        if (original == null || original.cells().size() != donor.cells().size()) {
-            return false;
+    static List<Cell> fit(Footprint footprint, BuildingSample donor) {
+        var cells = donor.cells().stream().filter(cell -> !cell.state().isAir()).toList();
+        if (cells.isEmpty()) {
+            throw new IllegalArgumentException("Roof donor has no blocks");
         }
-        var states = new HashMap<BlockPos, BlockState>();
-        original.cells().forEach(cell -> states.put(cell.offset(), cell.state()));
-        return donor.cells().stream().allMatch(cell -> cell.state().equals(states.get(cell.offset())));
-    }
-
-    private static List<Cell> fitColumns(Spec spec, BuildingSample donor) {
-        var roof = new TofuRoof(spec);
-        var source = new HashMap<BlockPos, Column>();
-        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (var cell : donor.cells()) {
-            if (cell.state().isAir()) {
-                continue;
+        var roof = cells.stream().filter(cell -> cell.role().equals(PART)).toList();
+        if (roof.isEmpty()) {
+            roof = cells;
+        }
+        var palette = Palette.from(cells, roof);
+        var gable = new Gable(footprint, palette);
+        var id = donor.id().toString();
+        boolean highAtMin = id.equals("build_samples:shallow_shed_roof");
+        if ((highAtMin || id.equals("build_samples:market_lean_to_roof")) && palette.slab() != null && gable.span > 1) {
+            return shed(footprint, palette, highAtMin);
+        }
+        if (palette.stair() == null) {
+            var tops = new HashMap<BlockPos, Integer>();
+            for (Cell cell : roof) {
+                var pos = cell.offset();
+                tops.merge(pos.atY(0), pos.getY(), Math::max);
             }
-            var pos = cell.offset();
-            minX = Math.min(minX, pos.getX());
-            minY = Math.min(minY, pos.getY());
-            minZ = Math.min(minZ, pos.getZ());
-            maxX = Math.max(maxX, pos.getX());
-            maxZ = Math.max(maxZ, pos.getZ());
-            source.computeIfAbsent(new BlockPos(pos.getX(), 0, pos.getZ()), ignored -> new Column())
-                    .cells.put(pos.getY(), cell);
+            if (tops.values().stream().distinct().count() == 1) {
+                int baseY = roof.stream().mapToInt(cell -> cell.offset().getY()).min().orElseThrow();
+                return gable.buildFlat(tops.values().iterator().next() - baseY + 1);
+            }
         }
-        for (int x = 0; x < roof.width && !source.isEmpty(); x++) {
-            int sourceX = scale(x, roof.width, minX, maxX);
-            for (int z = 0; z < roof.depth; z++) {
-                int sourceZ = scale(z, roof.depth, minZ, maxZ);
-                var sample = source.get(new BlockPos(sourceX, 0, sourceZ));
-                if (sample != null) {
-                    var column = roof.columns[x][z] = new Column();
-                    int dy = spec.eaveY() + 1 - minY;
-                    sample.cells.forEach((height, cell) -> column.cells.put(height + dy, cell));
+        boolean dormer = id.equals("build_samples:gabled_dormer_roof") && palette.stair() != null;
+        return gable.build(dormer);
+    }
+
+    record Footprint(int minX, int maxX, int minZ, int maxZ, int eave,
+                     int wallMinX, int wallMaxX, int wallMinZ, int wallMaxZ) {
+        static Footprint of(Spec spec) {
+            return new Footprint(-OVERHANG, spec.width(), -OVERHANG, spec.depth(), spec.eaveY() + 1,
+                    0, spec.width() - 1, 0, spec.depth() - 1);
+        }
+
+        String wallPart(BlockPos pos, boolean acrossX) {
+            int x = pos.getX();
+            int z = pos.getZ();
+            if (x < wallMinX || x > wallMaxX || z < wallMinZ || z > wallMaxZ) {
+                return null;
+            }
+            if (acrossX && z == wallMinZ) {
+                return "wall_north";
+            }
+            if (acrossX && z == wallMaxZ) {
+                return "wall_south";
+            }
+            if (x == wallMinX) {
+                return "wall_west";
+            }
+            if (x == wallMaxX) {
+                return "wall_east";
+            }
+            return z == wallMinZ ? "wall_north" : z == wallMaxZ ? "wall_south" : null;
+        }
+    }
+
+    private record Palette(BlockState stair, BlockState slab, BlockState full, BlockState trim,
+                           BlockState ridge, BlockState wall, BlockState post) {
+        static Palette house(Block stair, Block slab) {
+            var state = slab.defaultBlockState();
+            return new Palette(stair.defaultBlockState(), state,
+                    state.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE), null, state,
+                    TofuHousePattern.INFILL, TofuHousePattern.TIMBER);
+        }
+
+        static Palette from(List<Cell> cells, List<Cell> roof) {
+            var stair = common(roof, state -> state.getBlock() instanceof StairBlock);
+            var slab = common(roof, state -> state.getBlock() instanceof SlabBlock);
+            if (slab == null && stair != null) {
+                slab = matchingSlab(stair);
+            }
+            if (slab != null) {
+                slab = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.BOTTOM);
+            }
+            var columnTops = new HashMap<BlockPos, Cell>();
+            for (Cell cell : cells) {
+                var pos = cell.offset();
+                columnTops.merge(pos.atY(0), cell,
+                        (a, b) -> a.offset().getY() >= b.offset().getY() ? a : b);
+            }
+            var exposed = roof.stream().filter(cell -> cell.equals(columnTops.get(cell.offset().atY(0)))).toList();
+            var solid = common(roof, BlockState::isSolidRender);
+            var full = common(exposed, BlockState::isSolidRender);
+            if (full == null) {
+                full = slab == null ? solid
+                        : slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+            }
+            if (full == null) {
+                full = Blocks.DEEPSLATE_TILES.defaultBlockState();
+            }
+            int ridgeY = exposed.stream().mapToInt(cell -> cell.offset().getY()).max().orElse(Integer.MIN_VALUE);
+            var ridge = common(exposed.stream().filter(cell -> cell.offset().getY() == ridgeY).toList(),
+                    state -> state.getBlock() instanceof SlabBlock || state.isSolidRender());
+            var trim = common(cells.stream().filter(cell -> cell.role().equals("trim")).toList(), state -> true);
+            if (trim != null && trim.getBlock() instanceof StairBlock) {
+                trim = matchingSlab(trim);
+                if (trim == null) {
+                    trim = slab == null ? full : slab;
                 }
             }
-        }
-        var counts = new LinkedHashMap<BlockState, Integer>();
-        var eaves = new LinkedHashMap<BlockState, Integer>();
-        for (var cell : donor.cells()) {
-            if (cell.state().isSolidRender()) {
-                counts.merge(cell.state(), 1, Integer::sum);
+            var wall = common(cells.stream().filter(cell -> cell.role().equals("wall")).toList(), BlockState::isSolidRender);
+            var post = common(cells.stream().filter(cell -> cell.role().equals("frame")).toList(),
+                    state -> state.isSolidRender() && state.hasProperty(BlockStateProperties.AXIS));
+            if (trim == full || trim == solid) {
+                trim = null;
             }
-            if (cell.offset().getY() == minY && cell.role().equals("trim") && !cell.state().isAir()) {
-                eaves.merge(cell.state(), 1, Integer::sum);
-            }
+            return new Palette(stair, slab, full, trim, ridge == null ? slab == null ? full : slab : ridge,
+                    wall == null ? TofuHousePattern.INFILL : wall.trySetValue(BlockStateProperties.AXIS, Direction.Axis.Y),
+                    post == null ? TofuHousePattern.TIMBER : post.setValue(BlockStateProperties.AXIS, Direction.Axis.Y));
         }
-        var tile = counts.entrySet().stream().max(Map.Entry.comparingByValue())
-                .map(Map.Entry::getKey).orElseGet(() -> Blocks.DEEPSLATE_TILES.defaultBlockState());
-        var fascia = eaves.entrySet().stream().max(Map.Entry.comparingByValue())
-                .map(Map.Entry::getKey).orElse(tile);
-        return roof.seal(tile, fascia);
-    }
 
-    private List<Cell> seal(BlockState tile, BlockState fascia) {
-        int firstY = spec.eaveY() + 1;
-        boolean skirt = needsEaveSkirt(firstY);
-        var fasciaBacking = solidBacking(fascia, tile);
-        var cells = new ArrayList<Cell>();
-        for (int x = 0; x < width; x++) {
-            for (int z = 0; z < depth; z++) {
-                boolean overhang = isOverhang(x, z);
-                boolean wall = !overhang && (x == 1 || x == width - 2 || z == 1 || z == depth - 2);
-                var column = columns[x][z];
-                int bottom = wall || (overhang && skirt) ? firstY
-                        : Math.max(overhang ? firstY : firstY - 1, supportY(x, z, firstY));
-                int start = height(x, z, firstY);
-                int top = column == null ? firstY : column.cells.lastKey();
-                for (int y = bottom; y <= top; y++) {
-                    if (cells.size() >= BuildingSample.MAX_CELLS) {
-                        throw new IllegalArgumentException("Roof exceeds " + BuildingSample.MAX_CELLS + " blocks");
+        private static BlockState matchingSlab(BlockState stair) {
+            var id = BuiltInRegistries.BLOCK.getKey(stair.getBlock());
+            var path = id.getPath();
+            if (!path.endsWith("_stairs")) {
+                return null;
+            }
+            var matching = BuiltInRegistries.BLOCK.getValue(id.withPath(
+                    path.substring(0, path.length() - "_stairs".length()) + "_slab"));
+            return matching instanceof SlabBlock ? matching.defaultBlockState() : null;
+        }
+
+        private static BlockState common(List<Cell> cells, Predicate<BlockState> matches) {
+            var counts = new LinkedHashMap<BlockState, Integer>();
+            for (Cell cell : cells) {
+                var state = cell.state();
+                if (matches.test(state)) {
+                    if (state.getBlock() instanceof StairBlock) {
+                        state = state.getBlock().defaultBlockState();
                     }
-                    var pos = new BlockPos(x - OVERHANG, y, z - OVERHANG);
-                    var donorCell = column == null ? null : column.cells.get(y);
-                    if (skirt && y == firstY && (overhang || wall)
-                            && (donorCell == null || donorCell.role().equals("trim"))) {
-                        if (overhang) {
-                            cells.add(new Cell(pos, donorCell == null ? fascia : donorCell.state(), "trim", PART));
-                        } else {
-                            var backing = donorCell == null ? fasciaBacking : solidBacking(donorCell.state(), tile);
-                            cells.add(new Cell(pos, backing, HouseComposer.ROOF_SEAL_PART, HouseComposer.ROOF_SEAL_PART));
-                        }
-                    } else if (donorCell != null) {
-                        var part = HouseComposer.isRoofFramePart(donorCell.part()) ? donorCell.part()
-                                : HouseComposer.isRoofFramePart(donorCell.role()) ? donorCell.role() : PART;
-                        cells.add(new Cell(pos, donorCell.state(), part.equals(PART) ? PART : donorCell.role(), part));
-                    } else {
-                        boolean gable = wall && y < start;
-                        cells.add(new Cell(pos, gable ? TofuHousePattern.INFILL : tile, gable ? "wall" : PART, PART));
-                    }
+                    counts.merge(state, 1, Integer::sum);
                 }
             }
+            return counts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
         }
-        return cells;
     }
 
-    private static BlockState solidBacking(BlockState trim, BlockState tile) {
-        var backing = trim.trySetValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
-        return backing.isSolidRender() ? backing : tile;
-    }
-
-    private boolean needsEaveSkirt(int firstY) {
-        for (int x = 0; x < width; x++) {
-            for (int z = 0; z < depth; z++) {
-                if (isOverhang(x, z) && columns[x][z] == null) {
-                    return true;
-                }
-            }
-        }
-        for (int x : new int[]{0, width - 1}) {
-            for (int z : new int[]{0, depth - 1}) {
-                if (supportY(x, z, firstY) > firstY) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean isOverhang(int x, int z) {
-        return x == 0 || x == width - 1 || z == 0 || z == depth - 1;
-    }
-
-    private int supportY(int x, int z, int firstY) {
-        return Math.min(height(x, z, firstY), Math.min(
-                Math.min(height(x - 1, z, firstY), height(x + 1, z, firstY)),
-                Math.min(height(x, z - 1, firstY), height(x, z + 1, firstY)))) - 1;
-    }
-
-    private int height(int x, int z, int firstY) {
-        if (x < 0 || x >= width || z < 0 || z >= depth) {
-            return Integer.MAX_VALUE;
-        }
-        if (columns[x][z] == null) {
-            return isOverhang(x, z) ? Integer.MAX_VALUE : firstY;
-        }
-        return columns[x][z].cells.firstKey();
-    }
-
-    private static int scale(int coordinate, int destSize, int min, int max) {
-        return min + (int) ((2L * coordinate + 1) * (max - min + 1) / (2L * destSize));
-    }
-
-    private static final class Column {
-        private final TreeMap<Integer, Cell> cells = new TreeMap<>();
-    }
-
-    private static List<Cell> shed(Spec spec, Block stairs, Block slabs, boolean highAtMin) {
-        boolean acrossX = spec.width() <= spec.depth();
-        int across = Math.min(spec.width(), spec.depth());
-        int along = Math.max(spec.width(), spec.depth());
-        int run = across + 2 * OVERHANG - 1;
+    private static List<Cell> shed(Footprint footprint, Palette palette, boolean highAtMin) {
+        int width = footprint.maxX() - footprint.minX() + 1;
+        int depth = footprint.maxZ() - footprint.minZ() + 1;
+        boolean acrossX = width <= depth;
+        int acrossMin = acrossX ? footprint.minX() : footprint.minZ();
+        int alongMin = acrossX ? footprint.minZ() : footprint.minX();
+        int acrossWallMin = acrossX ? footprint.wallMinX() : footprint.wallMinZ();
+        int acrossWallMax = acrossX ? footprint.wallMaxX() : footprint.wallMaxZ();
+        int alongWallMin = acrossX ? footprint.wallMinZ() : footprint.wallMinX();
+        int alongWallMax = acrossX ? footprint.wallMaxZ() : footprint.wallMaxX();
+        int along = Math.max(width, depth);
+        int run = Math.min(width, depth) - 1;
         int rise = Math.min(8, run);
-        int eave = spec.eaveY() + 1;
+        int eave = footprint.eave();
         var upslope = acrossX ? Direction.EAST : Direction.SOUTH;
         if (highAtMin) {
             upslope = upslope.getOpposite();
         }
-        var stair = stairs.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, upslope);
-        var slab = slabs.defaultBlockState();
+        var stair = palette.stair() == null ? palette.slab()
+                : palette.stair().setValue(BlockStateProperties.HORIZONTAL_FACING, upslope);
+        var slab = palette.slab();
         var soffit = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
         var fullCourse = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
-        var highBeam = TofuHousePattern.TIMBER.setValue(BlockStateProperties.AXIS,
+        var highBeam = palette.post().setValue(BlockStateProperties.AXIS,
                 acrossX ? Direction.Axis.Z : Direction.Axis.X);
         var cells = new ArrayList<Cell>();
         for (int step = 0; step <= run; step++) {
-            int cross = (highAtMin ? run - step : step) - OVERHANG;
+            int cross = (highAtMin ? run - step : step) + acrossMin;
             int halfRise = step * rise / run;
             int y = eave + halfRise / 2;
             boolean full = halfRise % 2 != 0;
             boolean nextRises = step < run && (step + 1) * rise / run > halfRise;
             var skin = full ? fullCourse : nextRises ? stair : slab;
-            boolean overhang = cross == -OVERHANG || cross == across - 1 + OVERHANG;
-            boolean highWall = cross == (highAtMin ? 0 : across - 1);
-            for (int line = -OVERHANG; line < along + OVERHANG; line++) {
+            boolean highWall = cross == (highAtMin ? acrossWallMin : acrossWallMax);
+            for (int line = alongMin; line < alongMin + along; line++) {
                 var pos = acrossX ? new BlockPos(cross, y, line) : new BlockPos(line, y, cross);
-                boolean wall = !overhang && line >= 0 && line < along
-                        && (line == 0 || line == along - 1 || cross == 0 || cross == across - 1);
-                if (wall) {
-                    boolean post = highWall ? shedPost(line, along - 1) : shedPost(cross, across - 1);
+                var face = footprint.wallPart(pos, acrossX);
+                if (face != null) {
+                    boolean post = highWall ? shedPost(line - alongWallMin, alongWallMax - alongWallMin)
+                            : shedPost(cross - acrossWallMin, acrossWallMax - acrossWallMin);
                     for (int fill = eave; fill < y; fill++) {
                         boolean cap = fill == y - 1;
-                        var state = highWall && cap ? highBeam : post ? TofuHousePattern.TIMBER : TofuHousePattern.INFILL;
+                        var state = post ? palette.post() : highWall && cap ? highBeam : palette.wall();
                         boolean timber = post || (highWall && cap);
-                        String part = timber ? "frame" : HouseComposer.ROOF_SEAL_PART;
-                        String role = timber || cap ? part : "wall";
+                        String part = timber ? "frame" : face;
+                        String role = timber ? part : HouseComposer.GABLE_WALL_ROLE;
                         cells.add(new Cell(pos.atY(fill), state, role, part));
                     }
                 } else if (!full && y > eave) {
@@ -259,24 +233,54 @@ final class TofuRoof {
     }
 
     private static final class Gable {
+        private final Footprint footprint;
+        private final Palette palette;
         private final boolean acrossX;
         private final int span;
         private final int length;
         private final int eave;
         private final boolean shallow;
-        private final BlockState stair;
-        private final BlockState slab;
-        private final BlockState backing;
+        private final BlockState solidTrim;
 
-        Gable(Spec spec, Block stairs, Block ridge) {
-            acrossX = spec.width() <= spec.depth();
-            span = Math.min(spec.width(), spec.depth()) + 2 * OVERHANG;
-            length = Math.max(spec.width(), spec.depth()) + 2 * OVERHANG;
-            eave = spec.eaveY() + 1;
-            shallow = span > 11;
-            stair = stairs.defaultBlockState();
-            slab = ridge.defaultBlockState();
-            backing = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        Gable(Footprint footprint, Palette palette) {
+            this.footprint = footprint;
+            this.palette = palette;
+            int width = footprint.maxX() - footprint.minX() + 1;
+            int depth = footprint.maxZ() - footprint.minZ() + 1;
+            if ((long) width * depth > BuildingSample.MAX_CELLS) {
+                throw new IllegalArgumentException("Roof footprint is too large");
+            }
+            acrossX = width <= depth;
+            span = Math.min(width, depth);
+            length = Math.max(width, depth);
+            eave = footprint.eave() + (palette.trim() == null ? 0 : 1);
+            shallow = span > 11 && palette.slab() != null;
+            solidTrim = palette.trim() == null ? null
+                    : palette.trim().trySetValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        }
+
+        List<Cell> buildFlat(int thickness) {
+            if ((long) span * length * thickness > BuildingSample.MAX_CELLS) {
+                throw new IllegalArgumentException("Roof exceeds " + BuildingSample.MAX_CELLS + " blocks");
+            }
+            var cells = new ArrayList<Cell>();
+            for (int cross = 0; cross < span; cross++) {
+                for (int along = 0; along < length; along++) {
+                    var base = pos(cross, eave, along);
+                    if (palette.trim() != null) {
+                        if (footprint.wallPart(base, acrossX) != null) {
+                            cells.add(cell(cross, eave - 1, along, palette.full(), "backing"));
+                        } else if (cross == 0 || cross == span - 1 || along == 0 || along == length - 1) {
+                            cells.add(cell(cross, eave - 1, along, palette.trim(), "trim"));
+                        }
+                    }
+                    for (int layer = 0; layer < thickness; layer++) {
+                        cells.add(cell(cross, eave + layer, along,
+                                layer == thickness - 1 ? palette.ridge() : palette.full(), PART));
+                    }
+                }
+            }
+            return cells;
         }
 
         List<Cell> build(boolean dormer) {
@@ -285,26 +289,43 @@ final class TofuRoof {
                 int rise = Math.min(cross, span - 1 - cross);
                 boolean ridge = rise == (span - 1) / 2;
                 var inward = upSlope(cross);
-                var skin = ridge ? slab : !shallow || rise == 0 ? stair(inward)
-                        : rise % 2 == 0 ? slab : backing;
+                var skin = ridge ? palette.ridge() : !shallow || rise == 0 ? stair(inward)
+                        : rise % 2 == 0 ? palette.slab() : palette.full();
                 int top = height(rise);
                 int downslopeTop = height(Math.max(0, rise - 1));
                 for (int along = 0; along < length; along++) {
                     boolean rake = along == 0 || along == length - 1;
-                    boolean gable = along == 1 || along == length - 2;
-                    if (rake && top > downslopeTop) {
-                        var soffit = ridge ? backing
-                                : stair(inward.getOpposite()).setValue(BlockStateProperties.HALF, Half.TOP);
-                        cells.add(cell(cross, top - 1, along, soffit, PART));
-                    } else if (!rake && rise != 0) {
-                        boolean wall = gable || rise == 1;
-                        int bottom = wall ? eave : downslopeTop - 1;
-                        for (int y = bottom; y < top; y++) {
-                            var state = wall ? ridge ? TofuHousePattern.TIMBER : TofuHousePattern.INFILL : backing;
-                            cells.add(cell(cross, y, along, state, wall ? "wall" : PART));
+                    var pos = pos(cross, top, along);
+                    String wallPart = footprint.wallPart(pos, acrossX);
+                    if (wallPart != null) {
+                        for (int y = footprint.eave(); y < top; y++) {
+                            if (rake && y == top - 1 && solidTrim != null && solidTrim.isSolidRender()) {
+                                cells.add(cell(cross, y, along, solidTrim, "trim"));
+                            } else {
+                                var state = ridge ? palette.post() : palette.wall();
+                                cells.add(new Cell(pos.atY(y), state, HouseComposer.GABLE_WALL_ROLE, wallPart));
+                            }
                         }
+                    } else if (rake) {
+                        if (palette.trim() != null || top > downslopeTop) {
+                            var soffit = palette.trim() != null ? palette.trim() : palette.full();
+                            for (int y = Math.max(footprint.eave(), downslopeTop - 1); y < top - 1; y++) {
+                                cells.add(cell(cross, y, along, palette.full(), "backing"));
+                            }
+                            cells.add(cell(cross, top - 1, along, soffit, palette.trim() == null ? "backing" : "trim"));
+                        }
+                    } else if (rise > 0) {
+                        int bottom = rise == 1 ? eave : downslopeTop - 1;
+                        for (int y = bottom; y < top; y++) {
+                            cells.add(cell(cross, y, along, palette.full(), "backing"));
+                        }
+                    } else if (palette.trim() != null) {
+                        cells.add(cell(cross, top - 1, along, palette.trim(), "trim"));
                     }
-                    cells.add(cell(cross, top, along, skin, PART));
+                    cells.add(new Cell(pos, skin, PART, PART));
+                    if (cells.size() > BuildingSample.MAX_CELLS) {
+                        throw new IllegalArgumentException("Roof exceeds " + BuildingSample.MAX_CELLS + " blocks");
+                    }
                 }
             }
             if (dormer) {
@@ -331,7 +352,7 @@ final class TofuRoof {
                         var state = glazing ? Blocks.GLASS.defaultBlockState() : TofuHousePattern.TIMBER;
                         cells.add(cell(cross, y, center + side, state, glazing ? "window" : "wall"));
                     }
-                    var cover = side == 0 ? slab : stair(side < 0 ? right : right.getOpposite());
+                    var cover = side == 0 ? palette.ridge() : stair(side < 0 ? right : right.getOpposite());
                     cells.add(cell(cross, top, center + side, cover, PART));
                 }
             }
@@ -347,13 +368,18 @@ final class TofuRoof {
         }
 
         private BlockState stair(Direction facing) {
-            return stair.setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
+            return palette.stair() == null ? palette.full()
+                    : palette.stair().setValue(BlockStateProperties.HORIZONTAL_FACING, facing);
         }
 
         private Cell cell(int cross, int y, int along, BlockState state, String role) {
-            int x = (acrossX ? cross : along) - OVERHANG;
-            int z = (acrossX ? along : cross) - OVERHANG;
-            return new Cell(new BlockPos(x, y, z), state, role, PART);
+            return new Cell(pos(cross, y, along), state, role, PART);
+        }
+
+        private BlockPos pos(int cross, int y, int along) {
+            int x = (acrossX ? cross : along) + footprint.minX();
+            int z = (acrossX ? along : cross) + footprint.minZ();
+            return new BlockPos(x, y, z);
         }
     }
 }

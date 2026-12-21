@@ -1163,7 +1163,7 @@
       {"offset": [1, 1, 0], "state": {"id": "minecraft:dark_oak_stairs", "properties": {"facing": "west", "half": "top"}}, "role": "roof"},
       {"offset": [7, 1, 0], "state": {"id": "minecraft:dark_oak_stairs", "properties": {"facing": "east", "half": "top"}}, "role": "roof"},
       {"offset": [2, 3, 0], "state": {"id": "minecraft:dark_oak_stairs", "properties": {"facing": "west", "half": "top"}}, "role": "roof"},
-      {"offset": [6, 3, 0], "state": {"id": "minecraft:dark_oak_stairs", "properties": {"facing": "south", "half": "top"}}, "role": "roof"},
+      {"offset": [6, 3, 0], "state": {"id": "minecraft:dark_oak_stairs", "properties": {"facing": "east", "half": "top"}}, "role": "roof"},
       {"offset": [3, 5, 0], "state": {"id": "minecraft:dark_oak_stairs", "properties": {"facing": "west", "half": "top"}}, "role": "roof"},
       {"offset": [5, 5, 0], "state": {"id": "minecraft:dark_oak_stairs", "properties": {"facing": "east", "half": "top"}}, "role": "roof"},
       {"offset": [4, 7, 0], "state": {"id": "minecraft:dark_oak_slab", "properties": {"type": "top"}}, "role": "roof"},
