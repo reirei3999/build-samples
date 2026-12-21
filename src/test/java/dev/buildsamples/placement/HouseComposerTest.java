@@ -18,8 +18,10 @@ import dev.buildsamples.placement.RoofDetails.ChimneyStyle;
 import dev.buildsamples.placement.RoofDetails.DormerPosition;
 import dev.buildsamples.placement.RoofDetails.DormerStyle;
 import dev.buildsamples.placement.RoofDetails.Face;
+import dev.buildsamples.placement.TofuHousePattern.Spec;
 import dev.buildsamples.registry.SampleRegistry;
 import dev.buildsamples.swap.ReplacementParser;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -71,6 +73,115 @@ class HouseComposerTest {
         assertSame(Direction.EAST, east.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
         assertThrows(IllegalArgumentException.class,
                 () -> HouseComposer.compose(new Draft(base.id(), List.of(new Selection("roof", wall.id()))), samples::get));
+    }
+
+    @Test
+    void bargeboardRoofMeetsTheClockTowerWalls() {
+        var registry = SampleRegistry.loadBuiltIns();
+        var base = Identifier.parse("build_samples:brick_clock_tower");
+        var donor = Identifier.parse("build_samples:bargeboard_gable_roof");
+        var mixed = HouseComposer.compose(new Draft(base, List.of(new Selection("roof", donor))),
+                id -> registry.findBuiltIn(id).orElseThrow());
+        var roof = mixed.cells().stream().filter(HouseComposer::isRoofCell)
+                .collect(Collectors.toMap(Cell::offset, Cell::state));
+        for (int x = 0; x <= 6; x++) {
+            for (int z = 0; z <= 6; z++) {
+                if (x == 0 || x == 6 || z == 0 || z == 6) {
+                    int y = 12;
+                    while (roof.containsKey(new BlockPos(x, y, z))) {
+                        y++;
+                    }
+                    assertTrue(y > 12, "floating roof at " + x + "," + z);
+                    var gap = new BlockPos(x, y, z);
+                    assertFalse(roof.keySet().stream().anyMatch(p ->
+                            p.getX() == gap.getX() && p.getZ() == gap.getZ() && p.getY() > gap.getY()));
+                }
+            }
+        }
+        assertTrue(roof.values().stream().anyMatch(state -> state.is(Blocks.DEEPSLATE_TILE_STAIRS)));
+        assertTrue(mixed.cells().stream().anyMatch(cell -> cell.role().equals("trim")
+                && cell.offset().getY() >= 12 && cell.state().is(Blocks.DARK_OAK_SLAB) && cell.state().isSolidRender()));
+    }
+
+    @Test
+    void aWallDonorReachesTheEastGableOfEitherRoof() {
+        var registry = SampleRegistry.loadBuiltIns();
+        var spec = Optional.of(new Spec(17, 10, 4, 1));
+        var wall = new Selection("wall_east", Identifier.parse("build_samples:dark_elf_fortress_wall"));
+        var roof = new Selection("roof", Identifier.parse("build_samples:aincrad_gable_roof"));
+        for (var selections : List.of(List.<Selection>of(), List.of(roof))) {
+            var original = HouseComposer.compose(new Draft(TofuHousePattern.ID, selections, spec),
+                    id -> registry.findBuiltIn(id).orElseThrow());
+            var swapped = new ArrayList<>(selections);
+            swapped.add(wall);
+            var mixed = HouseComposer.compose(new Draft(TofuHousePattern.ID, swapped, spec),
+                    id -> registry.findBuiltIn(id).orElseThrow());
+            var originalGable = partCells(original, "wall_east").stream().filter(HouseComposer::isRoofCell).toList();
+            var fitted = partCells(mixed, "wall_east").stream().filter(HouseComposer::isRoofCell).toList();
+            assertFalse(originalGable.isEmpty());
+            assertEquals(originalGable.stream().map(Cell::offset).collect(Collectors.toSet()),
+                    fitted.stream().map(Cell::offset).collect(Collectors.toSet()));
+            assertTrue(fitted.stream().anyMatch(cell -> cell.state().is(Blocks.DEEPSLATE_TILES)
+                    || cell.state().is(Blocks.POLISHED_BLACKSTONE_BRICKS)));
+            assertFalse(fitted.stream().anyMatch(originalGable::contains));
+            assertEquals(partCells(original, "wall_west"), partCells(mixed, "wall_west"));
+        }
+    }
+
+    @Test
+    void guildhallMullionsDoNotFillSouthOpeningsAndSolidBackingIsCleared() {
+        var registry = SampleRegistry.loadBuiltIns();
+        var donor = Identifier.parse("build_samples:guildhall_mullion_window");
+        var selection = new Selection("window_south", donor);
+        var draft = new Draft(TofuHousePattern.ID, List.of(selection), Optional.of(new Spec(17, 10, 4, 1)));
+        var mixed = HouseComposer.compose(draft, id -> registry.findBuiltIn(id).orElseThrow());
+        var windows = partCells(mixed, "window_south");
+        assertEquals(8, windows.size());
+        assertTrue(windows.stream().allMatch(cell -> cell.state().is(Blocks.GLASS_PANE)));
+
+        var opening = new BlockPos(0, 1, 4);
+        var backing = opening.north();
+        var oppositeWall = opening.north(2);
+        var template = new BuildingSample(id("backed_window"), Category.OTHER, List.of(
+                new Cell(opening, Blocks.GLASS.defaultBlockState(), "window", "window_south"),
+                new Cell(backing, Blocks.STONE_BRICKS.defaultBlockState(), "wall", "wall_south"),
+                new Cell(oppositeWall, Blocks.BRICKS.defaultBlockState(), "wall", "wall_north")));
+        var result = HouseComposer.compose(new Draft(template.id(), List.of(selection)),
+                id -> id.equals(template.id()) ? template : registry.findBuiltIn(id).orElseThrow());
+        assertTrue(partCells(result, "window_south").getFirst().state().is(Blocks.GLASS_PANE));
+        assertTrue(result.cells().stream().anyMatch(cell -> cell.offset().equals(backing) && cell.state().isAir()));
+        assertTrue(result.cells().contains(template.cells().getLast()));
+    }
+
+    @Test
+    void emptyRoofDonorCannotEraseTheHouseRoof() {
+        var donor = new BuildingSample(id("air_roof"), Category.ROOF,
+                List.of(new Cell(BlockPos.ZERO, Blocks.AIR.defaultBlockState(), "roof")));
+        assertThrows(IllegalArgumentException.class, () -> HouseComposer.compose(
+                new Draft(TofuHousePattern.ID, List.of(new Selection("roof", donor.id())), Optional.of(Spec.DEFAULT)),
+                id -> donor));
+    }
+
+    @Test
+    void aFittedFacadePostIsVerticalAfterRotation() {
+        var base = new BuildingSample(id("house"), Category.OTHER, List.of(
+                new Cell(BlockPos.ZERO, Blocks.CALCITE.defaultBlockState(), "wall", "wall_east")));
+        var donor = new BuildingSample(id("post_wall"), Category.WALL, List.of(
+                new Cell(BlockPos.ZERO, Blocks.SPRUCE_LOG.defaultBlockState()
+                        .setValue(BlockStateProperties.AXIS, Direction.Axis.X), "post")));
+        var result = HouseComposer.compose(new Draft(base.id(), List.of(new Selection("wall_east", donor.id()))),
+                id -> id.equals(base.id()) ? base : donor);
+        assertEquals(Direction.Axis.Y, result.cells().getFirst().state().getValue(BlockStateProperties.AXIS));
+    }
+
+    @Test
+    void steepAFrameHasMirroredSoffitAndNoStoneBrickProtrusions() {
+        var sample = SampleRegistry.loadBuiltIns().findBuiltIn(Identifier.parse("build_samples:steep_a_frame_roof"))
+                .orElseThrow();
+        var states = sample.cells().stream().collect(Collectors.toMap(Cell::offset, Cell::state));
+        assertEquals(Direction.WEST, states.get(new BlockPos(2, 3, 0)).getValue(BlockStateProperties.HORIZONTAL_FACING));
+        assertEquals(Direction.EAST, states.get(new BlockPos(6, 3, 0)).getValue(BlockStateProperties.HORIZONTAL_FACING));
+        assertFalse(states.values().stream().anyMatch(state -> state.is(Blocks.STONE_BRICKS)));
     }
 
     @Test

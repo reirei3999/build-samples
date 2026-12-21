@@ -30,6 +30,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
@@ -58,7 +59,7 @@ class TofuHousePatternTest {
         var byPos = sample.cells().stream().collect(Collectors.toMap(Cell::offset, Cell::state));
         assertTrue(byPos.get(BlockPos.ZERO).is(Blocks.STONE_BRICKS));
         assertEquals(Direction.Axis.Y, byPos.get(new BlockPos(0, 1, 0)).getValue(BlockStateProperties.AXIS));
-        assertEquals(Direction.Axis.X, byPos.get(new BlockPos(0, 4, 0)).getValue(BlockStateProperties.AXIS));
+        assertEquals(Direction.Axis.Y, byPos.get(new BlockPos(0, 4, 0)).getValue(BlockStateProperties.AXIS));
         assertEquals(Direction.SOUTH, byPos.get(new BlockPos(3, 9, -1)).getValue(BlockStateProperties.HORIZONTAL_FACING));
         assertEquals(Direction.NORTH, byPos.get(new BlockPos(3, 9, 5)).getValue(BlockStateProperties.HORIZONTAL_FACING));
         assertTrue(byPos.get(new BlockPos(3, 12, 2)).is(Blocks.DEEPSLATE_TILE_SLAB));
@@ -107,9 +108,11 @@ class TofuHousePatternTest {
 
         assertTrue(cells(composed, "roof").stream().allMatch(cell -> cell.state().is(Blocks.DEEPSLATE_TILES)));
         assertFittedPart(base, composed, "floor_4", Blocks.BIRCH_PLANKS);
-        assertFittedPart(base, composed, "wall_east", Blocks.BRICKS);
+        assertFittedPart(new BuildingSample(base.id(), base.category(), base.cells().stream()
+                .filter(cell -> !HouseComposer.isRoofCell(cell)).toList()), composed, "wall_east", Blocks.BRICKS);
         assertFittedPart(base, composed, "window_north", Blocks.GLASS_PANE);
-        assertEquals(cells(base, "wall_west"), cells(composed, "wall_west"));
+        assertEquals(cells(base, "wall_west").stream().filter(cell -> !HouseComposer.isRoofCell(cell)).toList(),
+                cells(composed, "wall_west"));
         assertEquals(cells(base, ""), cells(composed, ""));
         assertEquals(cells(base, "floor_0"), cells(composed, "floor_0"));
 
@@ -172,7 +175,7 @@ class TofuHousePatternTest {
     private static void assertEaveCoverage(BuildingSample sample, Spec spec, String roofName, boolean levelCorners) {
         int eave = spec.eaveY() + 1;
         var roof = sample.cells().stream().filter(cell -> !cell.state().isAir()
-                        && HouseComposer.isRoofPart(cell.part()))
+                        && HouseComposer.isRoofCell(cell))
                 .map(Cell::offset).collect(Collectors.toSet());
         var projected = roof.stream().filter(pos -> pos.getY() >= eave)
                 .map(pos -> pos.atY(eave)).collect(Collectors.toSet());
@@ -204,7 +207,7 @@ class TofuHousePatternTest {
         for (var sample : List.of(
                 withRoof(spec, HouseComposer.bake(donor, donor.id(), donorRules)),
                 HouseComposer.bake(normal, normal.id(), compositionRules))) {
-            var roofStates = sample.cells().stream().filter(cell -> HouseComposer.isRoofPart(cell.part()))
+            var roofStates = sample.cells().stream().filter(HouseComposer::isRoofCell)
                     .collect(Collectors.toMap(Cell::offset, Cell::state));
             assertTrue(cells(sample, "roof").stream().anyMatch(cell -> cell.role().equals("roof")
                     && cell.state().is(Blocks.DEEPSLATE_TILE_STAIRS)));
@@ -233,7 +236,7 @@ class TofuHousePatternTest {
         var leanTo = bundledRoof("market_lean_to_roof");
         for (var spec : List.of(Spec.DEFAULT, new Spec(5, 9, 3, 1), new Spec(13, 12, 5, 2),
                 new Spec(17, 17, 6, 3), new Spec(17, 5, 4, 1))) {
-            assertSinglePitch(withRoof(spec, shallow), spec, true, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
+            assertSinglePitch(withRoof(spec, shallow), spec, true, Blocks.DARK_OAK_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
             assertSinglePitch(withRoof(spec, leanTo), spec, false, Blocks.SPRUCE_STAIRS, Blocks.SPRUCE_SLAB);
         }
     }
@@ -247,7 +250,7 @@ class TofuHousePatternTest {
         if (highAtMin) {
             upslope = upslope.getOpposite();
         }
-        var roof = sample.cells().stream().filter(cell -> HouseComposer.isRoofPart(cell.part())).toList();
+        var roof = sample.cells().stream().filter(HouseComposer::isRoofCell).toList();
         var byPos = roof.stream().collect(Collectors.toMap(Cell::offset, Cell::state));
         int previousY = eave;
         int previousSurface = 2 * eave + 1;
@@ -308,8 +311,8 @@ class TofuHousePatternTest {
         var spec = Spec.DEFAULT;
         var base = TofuHousePattern.generate(spec);
         var brick = withRoof(spec, "brick_step_gable_roof");
-        assertStraightGable(base, spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
-        assertStraightGable(brick, spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB);
+        assertStraightGable(base, spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB, Blocks.CALCITE);
+        assertStraightGable(brick, spec, Blocks.BRICK_STAIRS, Blocks.BRICK_SLAB, Blocks.BRICKS);
     }
 
     @Test
@@ -353,6 +356,12 @@ class TofuHousePatternTest {
                     && cell.state().is(Blocks.STRIPPED_SPRUCE_LOG)).toList();
             assertTrue(wallTimber.stream().anyMatch(cell ->
                     cell.state().getValue(BlockStateProperties.AXIS) == Direction.Axis.Z), name);
+            for (int z : List.of(0, spec.depth() - 1)) {
+                int x = name.equals("shallow_shed_roof") ? 0 : spec.width() - 1;
+                var cap = wallTimber.stream().filter(cell -> cell.offset().getX() == x && cell.offset().getZ() == z)
+                        .max(java.util.Comparator.comparingInt(cell -> cell.offset().getY())).orElseThrow();
+                assertEquals(Direction.Axis.Y, cap.state().getValue(BlockStateProperties.AXIS));
+            }
             var rules = ReplacementParser.parse("@part/frame=stone_bricks*60,mossy_stone_bricks*40", composed, null);
             var mixed = HouseComposer.bake(composed, composed.id(), rules);
             var mixedStates = mixed.cells().stream().collect(Collectors.toMap(Cell::offset, Cell::state));
@@ -361,9 +370,9 @@ class TofuHousePatternTest {
                 assertTrue(state.is(Blocks.STONE_BRICKS) || state.is(Blocks.MOSSY_STONE_BRICKS),
                         name + " " + cell.offset());
             }
-            var plaster = cells(composed, HouseComposer.ROOF_SEAL_PART);
+            var plaster = gableWalls(composed);
             assertFalse(plaster.isEmpty(), name);
-            assertEquals(plaster, cells(mixed, HouseComposer.ROOF_SEAL_PART));
+            assertEquals(plaster, gableWalls(mixed));
             assertTrue(plaster.stream().allMatch(cell -> cell.state().is(Blocks.CALCITE)), name);
 
             var roofRules = ReplacementParser.parse("@roof=brick_stairs @trim=oak_fence", composed, null);
@@ -371,7 +380,7 @@ class TofuHousePatternTest {
             assertTrue(cells(roofMixed, "roof").stream().anyMatch(cell -> cell.state().is(Blocks.BRICK_STAIRS)));
             assertTrue(roofMixed.cells().stream().anyMatch(cell -> cell.state().is(Blocks.OAK_FENCE)));
             assertEquals(wallTimber, cells(roofMixed, "frame"));
-            assertEquals(plaster, cells(roofMixed, HouseComposer.ROOF_SEAL_PART));
+            assertEquals(plaster, gableWalls(roofMixed));
         }
     }
 
@@ -407,11 +416,71 @@ class TofuHousePatternTest {
                 .allMatch(cell -> cell.state().is(Blocks.DEEPSLATE_TILE_STAIRS)
                         || cell.state().is(Blocks.DEEPSLATE_TILE_SLAB)));
         assertTrue(roof.stream().anyMatch(cell -> cell.role().equals("window") && cell.state().is(Blocks.GLASS)));
-        assertGableWalls(roof, spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB);
+        assertGableWalls(sample.cells().stream().filter(HouseComposer::isRoofCell).toList(),
+                spec, Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB, Blocks.DYED_TERRACOTTA.white());
+    }
+
+    @Test
+    void wideDormerGableUsesExposedRoofMaterialsForShallowCourses() {
+        var sample = withRoof(new Spec(17, 10, 4, 1), "gabled_dormer_roof");
+        var roofMaterials = Set.of(Blocks.DEEPSLATE_TILE_STAIRS, Blocks.DEEPSLATE_TILE_SLAB,
+                Blocks.DARK_OAK_STAIRS, Blocks.DARK_OAK_SLAB, Blocks.DARK_OAK_PLANKS);
+        var roof = cells(sample, "roof");
+        assertTrue(roof.stream().anyMatch(cell -> cell.role().equals("roof")
+                && cell.state().hasProperty(BlockStateProperties.SLAB_TYPE)
+                && cell.state().getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE));
+        assertTrue(roof.stream().filter(cell -> cell.role().equals("roof") || cell.role().equals("backing"))
+                .allMatch(cell -> roofMaterials.contains(cell.state().getBlock())));
+        assertTrue(gableWalls(sample).stream().anyMatch(cell -> cell.state().is(Blocks.DYED_TERRACOTTA.white())));
     }
 
     private static BuildingSample withRoof(Spec spec, String name) {
         return withRoof(spec, bundledRoof(name));
+    }
+
+    @Test
+    void wideHouseRoofsRiseAcrossTheSlopeAndSealTheWallTop() {
+        var spec = new Spec(17, 10, 4, 1);
+        for (var donor : List.of("aincrad_gable_roof", "gabled_dormer_roof", "roof_edge")) {
+            var mixed = withRoof(spec, donor);
+            assertEaveCoverage(mixed, spec, donor, true);
+            assertEnvelope(mixed, spec, donor);
+            var states = mixed.cells().stream().filter(HouseComposer::isRoofCell)
+                    .collect(Collectors.toMap(Cell::offset, Cell::state));
+            assertTrue(states.values().stream().anyMatch(state -> state.getBlock() instanceof StairBlock));
+            for (var entry : states.entrySet()) {
+                var state = entry.getValue();
+                if (state.getBlock() instanceof StairBlock) {
+                    var acrossSlope = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
+                    var next = states.get(entry.getKey().relative(acrossSlope));
+                    assertTrue(next == null || !(next.getBlock() instanceof StairBlock)
+                            || next.getValue(BlockStateProperties.HORIZONTAL_FACING).getAxis() != acrossSlope.getAxis(),
+                            donor + " repeated stair at " + entry.getKey());
+                }
+            }
+        }
+    }
+
+    @Test
+    void wideSouthFacadeHasTwoRoomyWindowsAndContinuousCornerPosts() {
+        var spec = new Spec(17, 10, 4, 2);
+        var sample = TofuHousePattern.generate(spec);
+        var states = sample.cells().stream().collect(Collectors.toMap(Cell::offset, Cell::state));
+        for (int x : List.of(0, 16)) {
+            for (int z : List.of(0, 9)) {
+                for (int y = 1; y <= spec.eaveY(); y++) {
+                    assertEquals(Direction.Axis.Y, states.get(new BlockPos(x, y, z)).getValue(BlockStateProperties.AXIS));
+                }
+            }
+        }
+        var groundFloor = cells(sample, "window_south").stream().filter(cell -> cell.offset().getY() < 4).toList();
+        assertEquals(8, groundFloor.size());
+        assertEquals(Set.of(4, 5, 11, 12), groundFloor.stream().map(cell -> cell.offset().getX()).collect(Collectors.toSet()));
+        assertTrue(groundFloor.stream().allMatch(cell -> cell.state().is(Blocks.GLASS)));
+    }
+
+    private static List<Cell> gableWalls(BuildingSample sample) {
+        return sample.cells().stream().filter(cell -> cell.role().equals(HouseComposer.GABLE_WALL_ROLE)).toList();
     }
 
     private static BuildingSample bundledRoof(String name) {
@@ -424,7 +493,7 @@ class TofuHousePatternTest {
                 Optional.of(spec)), ignored -> donor);
     }
 
-    private static void assertStraightGable(BuildingSample sample, Spec spec, Block stairs, Block slab) {
+    private static void assertStraightGable(BuildingSample sample, Spec spec, Block stairs, Block slab, Block wall) {
         var roof = cells(sample, "roof");
         int ridgeX = spec.width() / 2;
         for (int z = -1; z <= spec.depth(); z++) {
@@ -442,10 +511,10 @@ class TofuHousePatternTest {
                 assertEquals(Direction.WEST, right.state().getValue(BlockStateProperties.HORIZONTAL_FACING));
             }
         }
-        assertGableWalls(roof, spec, stairs, slab);
+        assertGableWalls(sample.cells().stream().filter(HouseComposer::isRoofCell).toList(), spec, stairs, slab, wall);
     }
 
-    private static void assertGableWalls(List<Cell> roof, Spec spec, Block stairs, Block slab) {
+    private static void assertGableWalls(List<Cell> roof, Spec spec, Block stairs, Block slab, Block wall) {
         var byPos = roof.stream().collect(Collectors.toMap(Cell::offset, Cell::state));
         for (int end : List.of(0, spec.depth() - 1)) {
             for (int x = 0; x < spec.width(); x++) {
@@ -453,7 +522,7 @@ class TofuHousePatternTest {
                 assertTrue(top.state().is(stairs) || top.state().is(slab));
                 for (int y = spec.eaveY() + 1; y < top.offset().getY(); y++) {
                     var state = byPos.get(new BlockPos(x, y, end));
-                    assertTrue(state.is(x == spec.width() / 2 ? Blocks.STRIPPED_SPRUCE_LOG : Blocks.CALCITE));
+                    assertTrue(state.is(x == spec.width() / 2 ? Blocks.STRIPPED_SPRUCE_LOG : wall));
                 }
             }
         }
@@ -479,7 +548,7 @@ class TofuHousePatternTest {
         }
         var anchored = flood(BlockPos.ZERO, solid::contains);
         for (var cell : sample.cells()) {
-            if (HouseComposer.isRoofPart(cell.part())) {
+            if (HouseComposer.isRoofCell(cell)) {
                 assertTrue(anchored.contains(cell.offset()), () -> description + " floating cell at " + cell.offset());
             }
         }

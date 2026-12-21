@@ -79,7 +79,7 @@ public final class TofuHousePattern {
                         cells.add(new Cell(new BlockPos(x, baseY + y, 0), TIMBER, "pillar"));
                         cells.add(new Cell(new BlockPos(x, baseY + y, lastZ), TIMBER, "pillar"));
                     } else {
-                        boolean window = windowHeight(y, spec) && windowBay(x, lastX);
+                        boolean window = windowHeight(y, spec, lastX) && windowBay(x, lastX);
                         addFacade(cells, x, baseY + y, 0, "north", window);
                         if (story == 0 && y <= 2 && x == entrance) {
                             var door = Blocks.SPRUCE_DOOR.defaultBlockState()
@@ -88,15 +88,15 @@ public final class TofuHousePattern {
                                             y == 1 ? DoubleBlockHalf.LOWER : DoubleBlockHalf.UPPER);
                             cells.add(new Cell(new BlockPos(x, y, lastZ), door, "door"));
                         } else {
-                            boolean southWindow = story == 0
-                                    ? windowHeight(y, spec) && Math.min(x, lastX - x) == Math.max(1, lastX / 4)
+                            boolean southWindow = story == 0 && lastX < 8
+                                    ? windowHeight(y, spec, lastX) && Math.min(x, lastX - x) == Math.max(1, lastX / 4)
                                     : window;
                             addFacade(cells, x, baseY + y, lastZ, "south", southWindow);
                         }
                     }
                 }
                 for (int z = 1; z < lastZ; z++) {
-                    boolean window = windowHeight(y, spec) && windowBay(z, lastZ);
+                    boolean window = windowHeight(y, spec, lastZ) && windowBay(z, lastZ);
                     addFacade(cells, 0, baseY + y, z, "west", window);
                     addFacade(cells, lastX, baseY + y, z, "east", window);
                 }
@@ -105,7 +105,9 @@ public final class TofuHousePattern {
         for (int z = 0; z <= lastZ; z++) {
             for (int x = 0; x <= lastX; x++) {
                 if (x == 0 || x == lastX || z == 0 || z == lastZ) {
-                    cells.add(new Cell(new BlockPos(x, spec.eaveY(), z), beam(z, lastZ), "trim"));
+                    boolean corner = (x == 0 || x == lastX) && (z == 0 || z == lastZ);
+                    cells.add(new Cell(new BlockPos(x, spec.eaveY(), z),
+                            corner ? TIMBER : beam(z, lastZ), corner ? "pillar" : "trim"));
                 }
             }
         }
@@ -120,8 +122,9 @@ public final class TofuHousePattern {
         return new BuildingSample(ID, Category.OTHER, cells).validate().getOrThrow(IllegalArgumentException::new);
     }
 
-    private static boolean windowHeight(int y, Spec spec) {
-        return y == spec.floorHeight() / 2 || spec.floorHeight() >= 5 && y == spec.floorHeight() / 2 + 1;
+    private static boolean windowHeight(int y, Spec spec, int span) {
+        return y == spec.floorHeight() / 2
+                || (spec.floorHeight() >= 5 || span >= 8 && spec.floorHeight() >= 4) && y == spec.floorHeight() / 2 + 1;
     }
 
     private static boolean windowBay(int coordinate, int last) {
@@ -139,8 +142,11 @@ public final class TofuHousePattern {
             for (int x = 0; x < spec.width(); x++) {
                 var pos = new BlockPos(x, y, z);
                 if (x == 0 || z == 0 || x == spec.width() - 1 || z == spec.depth() - 1) {
-                    var state = story == 0 ? Blocks.STONE_BRICKS.defaultBlockState() : beam(z, spec.depth() - 1);
-                    cells.add(new Cell(pos, state, "trim"));
+                    boolean corner = story != 0 && (x == 0 || x == spec.width() - 1)
+                            && (z == 0 || z == spec.depth() - 1);
+                    var state = story == 0 ? Blocks.STONE_BRICKS.defaultBlockState()
+                            : corner ? TIMBER : beam(z, spec.depth() - 1);
+                    cells.add(new Cell(pos, state, corner ? "pillar" : "trim"));
                 } else {
                     cells.add(new Cell(pos, Blocks.SPRUCE_PLANKS.defaultBlockState(), "floor", spec.floorPart(story)));
                 }

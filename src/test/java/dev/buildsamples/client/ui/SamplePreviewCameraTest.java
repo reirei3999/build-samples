@@ -7,6 +7,14 @@ import org.junit.jupiter.api.Test;
 
 class SamplePreviewCameraTest {
     @Test
+    void defaultZoomLeavesRoomForTheSteepAFrameAtAnyOrbitAngle() {
+        var camera = SamplePreviewCamera.DEFAULT;
+        double diameter = Math.sqrt(9 * 9 + 10 * 10 + 9 * 9);
+        assertTrue(camera.fitScale(140, 75, 9, 10, 9) * diameter < 75 * 0.91);
+        assertTrue(camera.fitScale(75, 140, 9, 10, 9) * diameter < 75 * 0.91);
+    }
+
+    @Test
     void dragWrapsYawAndClampsPitchInBothDirections() {
         var camera = SamplePreviewCamera.DEFAULT.drag(-100, 1_000);
         assertEquals(325, camera.yaw(), 1e-9);
