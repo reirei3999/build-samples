@@ -43,7 +43,7 @@ class FoundationTest {
         var dispatcher = new CommandDispatcher<CommandSourceStack>();
         SampleCommands.register(dispatcher, catalog);
         var root = dispatcher.getRoot().getChild("buildsamples");
-        assertEquals(List.of("capture", "confirm", "import", "line", "list", "palette", "place", "plane",
+        assertEquals(List.of("capture", "confirm", "house", "import", "line", "list", "palette", "place", "plane",
                         "presets", "redo", "scatter", "swap", "undo"),
                 root.getChildren().stream().map(node -> node.getName()).sorted().toList());
         var palette = root.getChild("palette");

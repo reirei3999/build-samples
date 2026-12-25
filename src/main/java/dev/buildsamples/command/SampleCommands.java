@@ -27,6 +27,7 @@ import dev.buildsamples.BuildSamples;
 import dev.buildsamples.api.BuildEditEvents.Edit;
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.generator.HouseSampleFactory;
 import dev.buildsamples.importer.SchematicImporter;
 import dev.buildsamples.network.ServerNetworkHandler;
 import dev.buildsamples.placement.BuildEdits;
@@ -108,6 +109,11 @@ public final class SampleCommands {
                                                 run(ctx, () -> importSample(ctx, registry, category(ctx), true)))))))
                 .then(literal("place")
                         .then(placeArguments(registry)))
+                .then(literal("house")
+                        .then(argument("origin", blockPos())
+                                .executes(ctx -> run(ctx, () -> house(ctx, ThreadLocalRandom.current().nextLong())))
+                                .then(argument("seed", longArg())
+                                        .executes(ctx -> run(ctx, () -> house(ctx, getLong(ctx, "seed")))))))
                 .then(repeatCommand(registry, false))
                 .then(repeatCommand(registry, true))
                 .then(scatterCommand(registry))
@@ -431,6 +437,18 @@ public final class SampleCommands {
         var edit = BuildSamples.confirmations().apply(source.getLevel(), playerId, plan, label);
         recordHistory(source, edit, label);
         return reportChanges(source, "Placed " + id, edit.changes().size());
+    }
+
+    private static int house(CommandContext<CommandSourceStack> ctx, long seed) {
+        var source = ctx.getSource();
+        BuildSamples.config().checkPermission(source);
+        var sample = HouseSampleFactory.create(seed);
+        var plan = BuildEdits.planPlacement(source.getLevel(), sample, getBlockPos(ctx, "origin"),
+                SampleTransform.IDENTITY, List.of());
+        String label = "Place generated house (seed " + seed + ")";
+        var edit = BuildSamples.confirmations().apply(source.getLevel(), actor(source), plan, label);
+        recordHistory(source, edit, label);
+        return reportChanges(source, "Placed generated house (seed " + seed + ")", edit.changes().size());
     }
 
     private static int listPalettes(CommandSourceStack source) throws IOException {
