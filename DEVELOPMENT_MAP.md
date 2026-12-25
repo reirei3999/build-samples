@@ -53,6 +53,8 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | v0.7.0 リリース | 実装済み | Muse 製のサンプル 80 件を追加し、同梱サンプルは計 192 件に（[PR #33](https://github.com/reirei3999/build-samples/pull/33)）。豆腐建築の屋根の隙間と外観を改善し（[PR #34](https://github.com/reirei3999/build-samples/pull/34)）、軒と壁上端の角を塞ぎ（[PR #35](https://github.com/reirei3999/build-samples/pull/35)）、2 種の片流れ屋根を穴のない一枚の勾配面に再構築（[PR #36](https://github.com/reirei3999/build-samples/pull/36)）。 |
 | 家生成（House Generator） | 実装済み | [PR #39](https://github.com/reirei3999/build-samples/pull/39) で間取り→ベイ壁→高さマップ屋根6種の生成コアと `/buildsamples house <origin> [seed]` コマンドを追加。 |
 | v0.8.0 リリース | 実装済み | [v0.8.0](https://github.com/reirei3999/build-samples/releases/tag/v0.8.0) に家生成を収録。 |
+| 家生成 UI | 実装済み | ブラウザの「家生成」からシード・リロール・屋根6種・階数1〜3・基礎／ポーチ／煙突を調整し、3Dプレビューとゴースト設置（素材配合・回転・Undo対応）。サーバーは仕様（Spec）から同じ家を再生成して配置。 |
+| v0.9.0 リリース | 準備中 | 家生成 UI を収録予定。 |
 | 建築の試運用と使い方の整備 | 予定 | サンプルの選択・素材変更・ゴースト設置を実運用で試し、使いにくい点と不足するサンプルを Issue にまとめる。 |
 
 ## 担当と関連リンク

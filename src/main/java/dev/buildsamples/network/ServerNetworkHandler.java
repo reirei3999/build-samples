@@ -9,7 +9,9 @@ import dev.buildsamples.network.BuildSamplesPayloads.ApplyPalettePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
+import dev.buildsamples.generator.HouseSampleFactory;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.GeneratedHousePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.EditSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.HistoryActionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
@@ -89,6 +91,8 @@ public final class ServerNetworkHandler {
 
         ServerPlayNetworking.registerGlobalReceiver(CompositionPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleComposition(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(GeneratedHousePayload.TYPE, (payload, context) ->
+                context.server().execute(() -> handleGeneratedHouse(context.player(), payload)));
 
         ServerPlayNetworking.registerGlobalReceiver(CaptureSamplePayload.TYPE, (payload, context) ->
                 context.server().execute(() -> handleCapture(context.player(), payload)));
@@ -228,6 +232,19 @@ public final class ServerNetworkHandler {
             BuildSamples.registry().register(server, saved);
             broadcastSamples(server);
             sendFeedback(player, true, "Saved " + saved.id() + " (" + saved.cells().size() + " blocks)");
+        } catch (IllegalArgumentException e) {
+            sendFeedback(player, false, e.getMessage());
+        }
+    }
+
+    private static void handleGeneratedHouse(ServerPlayer player, GeneratedHousePayload payload) {
+        try {
+            var config = BuildSamples.config();
+            config.checkPermission(player.createCommandSourceStack());
+            config.checkDimension(player.level().dimension().identifier());
+            var sample = HouseSampleFactory.create(payload.spec());
+            place(player, sample, new PlaceSamplePayload(sample.id(), payload.origin(), payload.rotation(),
+                    payload.mirror(), payload.rules()));
         } catch (IllegalArgumentException e) {
             sendFeedback(player, false, e.getMessage());
         }

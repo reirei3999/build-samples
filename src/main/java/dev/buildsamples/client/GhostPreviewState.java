@@ -1,6 +1,7 @@
 package dev.buildsamples.client;
 
 import dev.buildsamples.api.BuildingSample;
+import dev.buildsamples.generator.HouseGenerator;
 import dev.buildsamples.network.BuildSamplesPayloads.RepeatPlacePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ScatterPlacePayload;
 import dev.buildsamples.placement.BatchPlacement;
@@ -41,6 +42,7 @@ public final class GhostPreviewState {
 
     private BuildingSample selectedSample;
     private Draft composition;
+    private HouseGenerator.Spec generatedSpec;
     private boolean previewActive;
     private Rotation rotation = Rotation.NONE;
     private Mirror mirror = Mirror.NONE;
@@ -97,7 +99,7 @@ public final class GhostPreviewState {
     }
 
     public boolean restoreBrowserSelection(BuildingSample sample) {
-        if (composition != null && isPreviewActive()) {
+        if ((composition != null || generatedSpec != null) && isPreviewActive()) {
             return false;
         }
         if (selectedSample != sample) {
@@ -111,8 +113,18 @@ public final class GhostPreviewState {
         return composition;
     }
 
+    public HouseGenerator.Spec generatedSpec() {
+        return generatedSpec;
+    }
+
+    public void selectGeneratedHouse(BuildingSample sample, HouseGenerator.Spec spec, boolean activatePreview) {
+        selectComposition(sample, null, activatePreview);
+        this.generatedSpec = spec;
+    }
+
     public void selectComposition(BuildingSample sample, Draft draft, boolean activatePreview) {
         this.composition = draft;
+        this.generatedSpec = null;
         this.selectedSample = sample;
         this.placementMode = PlacementMode.SINGLE;
         this.scatterCandidates = List.of();

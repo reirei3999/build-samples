@@ -18,10 +18,59 @@ public final class HouseGenerator {
 
     /** Generate and validate a random house from a seed. */
     public static List<Cell> generate(long seed) {
-        House house = randomHouse(seed);
+        return generate(Spec.random(seed));
+    }
+
+    /** Generate and validate a house from explicit options (UI / network). */
+    public static List<Cell> generate(Spec spec) {
+        House house = house(spec);
         List<Cell> cells = generate(house);
         validate(house, cells);
         return cells;
+    }
+
+    /**
+     * Fully resolved generator options. The seed decides the floor plan;
+     * roof, floors and extras can be overridden afterwards (the UI does
+     * this), and the same spec always produces the same house on the
+     * client preview and on the server.
+     */
+    public record Spec(long seed, Roof roof, int floors, boolean foundation, boolean porch, boolean chimney) {
+        public Spec {
+            if (roof == null) throw new IllegalArgumentException("roof is required");
+            if (floors < 1 || floors > 3) throw new IllegalArgumentException("floors must be 1-3: " + floors);
+        }
+
+        /** The options a bare seed produces (what /buildsamples house uses). */
+        public static Spec random(long seed) {
+            House house = randomHouse(seed);
+            return new Spec(seed, house.roof, house.floors, house.foundation, house.porch, house.chimney);
+        }
+
+        public Spec withSeed(long nextSeed) {
+            return new Spec(nextSeed, roof, floors, foundation, porch, chimney);
+        }
+    }
+
+    /** Build the house for a spec: seed floor plan plus option overrides. */
+    public static House house(Spec spec) {
+        House house = randomHouse(spec.seed());
+        house.roof = spec.roof();
+        house.foundation = spec.foundation();
+        house.porch = spec.porch();
+        house.chimney = spec.chimney();
+        if (spec.floors() != house.floors) {
+            int top = house.floors - 1;
+            List<Room> topRooms = house.rooms.stream().filter(room -> room.floor == top).toList();
+            house.rooms.removeIf(room -> room.floor >= spec.floors());
+            for (int floor = house.floors; floor < spec.floors(); floor++) {
+                for (Room room : topRooms) {
+                    house.rooms.add(new Room(room.bx, room.bz, room.bw, room.bd, floor));
+                }
+            }
+            house.floors = spec.floors();
+        }
+        return house;
     }
 
     public record Cell(int x, int y, int z, String role) {}
@@ -41,6 +90,9 @@ public final class HouseGenerator {
         public int floors() { return floors; }
         public Roof roof() { return roof; }
         public long seed() { return seed; }
+        public boolean foundation() { return foundation; }
+        public boolean porch() { return porch; }
+        public boolean chimney() { return chimney; }
     }
 
 

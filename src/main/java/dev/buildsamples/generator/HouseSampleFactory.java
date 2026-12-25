@@ -21,7 +21,12 @@ public final class HouseSampleFactory {
     private HouseSampleFactory() {}
 
     public static BuildingSample create(long seed) {
-        List<HouseGenerator.Cell> cells = HouseGenerator.generate(seed);
+        return create(HouseGenerator.Spec.random(seed));
+    }
+
+    public static BuildingSample create(HouseGenerator.Spec spec) {
+        long seed = spec.seed();
+        List<HouseGenerator.Cell> cells = HouseGenerator.generate(spec);
         int minX = cells.stream().mapToInt(HouseGenerator.Cell::x).min().orElse(0);
         int minY = cells.stream().mapToInt(HouseGenerator.Cell::y).min().orElse(0);
         int minZ = cells.stream().mapToInt(HouseGenerator.Cell::z).min().orElse(0);

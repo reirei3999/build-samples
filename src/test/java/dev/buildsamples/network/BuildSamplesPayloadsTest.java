@@ -7,7 +7,9 @@ import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
+import dev.buildsamples.generator.HouseGenerator;
 import dev.buildsamples.network.BuildSamplesPayloads.EditSamplePayload;
+import dev.buildsamples.network.BuildSamplesPayloads.GeneratedHousePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ImportSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.PlaceSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.RenameSamplePayload;
@@ -71,6 +73,14 @@ class BuildSamplesPayloadsTest {
                 Optional.of(new CaptureSamplePayload(id, Category.WALL, from, to))));
         check(SampleEditSelectionPayload.STREAM_CODEC, new SampleEditSelectionPayload(dimension, Optional.empty()));
         check(SampleOverrideIdsPayload.STREAM_CODEC, new SampleOverrideIdsPayload(List.of(id)));
+    }
+
+    @Test
+    void generatedHousePayloadRoundTrips() {
+        var spec = new HouseGenerator.Spec(-123456789L, HouseGenerator.Roof.CROSS_GABLE, 3, true, false, true);
+        check(GeneratedHousePayload.STREAM_CODEC, new GeneratedHousePayload(spec,
+                new BlockPos(10, 64, -20), Rotation.CLOCKWISE_90, Mirror.FRONT_BACK,
+                List.of("theme_forest_village")));
     }
 
     @Test

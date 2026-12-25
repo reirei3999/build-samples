@@ -2,6 +2,7 @@ package dev.buildsamples.network;
 
 import dev.buildsamples.api.BuildingSample;
 import dev.buildsamples.api.BuildingSample.Category;
+import dev.buildsamples.generator.HouseGenerator;
 import dev.buildsamples.placement.HouseComposer;
 import dev.buildsamples.placement.HouseComposer.Draft;
 import dev.buildsamples.placement.HouseComposer.Selection;
@@ -59,6 +60,8 @@ public final class BuildSamplesPayloads {
                 PlaceSamplePayload.TYPE, PlaceSamplePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 CompositionPayload.TYPE, CompositionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(
+                GeneratedHousePayload.TYPE, GeneratedHousePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
                 RepeatPlacePayload.TYPE, RepeatPlacePayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(
@@ -222,6 +225,43 @@ public final class BuildSamplesPayloads {
 
         public Draft draft() {
             return new Draft(placement.sampleId(), selections, tofuSpec, roofDetails);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Place a house-generator house; the server regenerates it from the spec. */
+    public record GeneratedHousePayload(HouseGenerator.Spec spec, BlockPos origin, Rotation rotation,
+                                        Mirror mirror, List<String> rules) implements CustomPacketPayload {
+        public static final Type<GeneratedHousePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("build_samples", "generated_house"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, HouseGenerator.Spec> SPEC_CODEC =
+                StreamCodec.composite(
+                        ByteBufCodecs.VAR_LONG, HouseGenerator.Spec::seed,
+                        ByteBufCodecs.VAR_INT.map(
+                                idx -> HouseGenerator.Roof.values()[
+                                        Math.floorMod(idx, HouseGenerator.Roof.values().length)],
+                                HouseGenerator.Roof::ordinal).cast(), HouseGenerator.Spec::roof,
+                        ByteBufCodecs.VAR_INT, HouseGenerator.Spec::floors,
+                        ByteBufCodecs.BOOL, HouseGenerator.Spec::foundation,
+                        ByteBufCodecs.BOOL, HouseGenerator.Spec::porch,
+                        ByteBufCodecs.BOOL, HouseGenerator.Spec::chimney,
+                        HouseGenerator.Spec::new);
+        public static final StreamCodec<RegistryFriendlyByteBuf, GeneratedHousePayload> STREAM_CODEC =
+                StreamCodec.composite(
+                        SPEC_CODEC, GeneratedHousePayload::spec,
+                        BlockPos.STREAM_CODEC, GeneratedHousePayload::origin,
+                        ROTATION_CODEC, GeneratedHousePayload::rotation,
+                        MIRROR_CODEC, GeneratedHousePayload::mirror,
+                        ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(64)), GeneratedHousePayload::rules,
+                        GeneratedHousePayload::new);
+
+        public GeneratedHousePayload {
+            origin = origin.immutable();
+            rules = List.copyOf(rules);
         }
 
         @Override
