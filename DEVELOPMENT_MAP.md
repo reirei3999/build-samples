@@ -50,7 +50,9 @@ Minecraft 26.3 用の Fabric MOD として、SAO 再現サーバーの建築・�
 | サイズを調整できる豆腐建築 | 実装済み | [PR #28](https://github.com/reirei3999/build-samples/pull/28) で、幅・奥行き・階の高さ・階数を調整し、壁・屋根・窓・床のパーツを差し替えられる豆腐建築を家の合成に追加。 |
 | v0.5.0 リリース | 実装済み | [v0.5.0](https://github.com/reirei3999/build-samples/releases/tag/v0.5.0) にテーマ切り替え時の手動素材の保持と、サイズを調整できる豆腐建築を収録。 |
 | v0.6.0 リリース | 実装済み | [v0.6.0](https://github.com/reirei3999/build-samples/releases/tag/v0.6.0) に [PR #30](https://github.com/reirei3999/build-samples/pull/30) の煙突・屋根裏の窓（ドーマー）の切り替えと配置設定、および [PR #31](https://github.com/reirei3999/build-samples/pull/31) の `新規ワールド.zip` から取り込んだ編集済みサンプル 32 件（全 7 テーマ向けに素材ロールを補正）を収録。 |
-| v0.7.0 リリース | 準備中 | Muse 製のサンプル 80 件を追加し、同梱サンプルは計 192 件に（[PR #33](https://github.com/reirei3999/build-samples/pull/33)）。豆腐建築の屋根の隙間と外観を改善し（[PR #34](https://github.com/reirei3999/build-samples/pull/34)）、軒と壁上端の角を塞ぎ（[PR #35](https://github.com/reirei3999/build-samples/pull/35)）、2 種の片流れ屋根を穴のない一枚の勾配面に再構築（[PR #36](https://github.com/reirei3999/build-samples/pull/36)）。 |
+| v0.7.0 リリース | 実装済み | Muse 製のサンプル 80 件を追加し、同梱サンプルは計 192 件に（[PR #33](https://github.com/reirei3999/build-samples/pull/33)）。豆腐建築の屋根の隙間と外観を改善し（[PR #34](https://github.com/reirei3999/build-samples/pull/34)）、軒と壁上端の角を塞ぎ（[PR #35](https://github.com/reirei3999/build-samples/pull/35)）、2 種の片流れ屋根を穴のない一枚の勾配面に再構築（[PR #36](https://github.com/reirei3999/build-samples/pull/36)）。 |
+| 家生成（House Generator） | 実装済み | [PR #39](https://github.com/reirei3999/build-samples/pull/39) で間取り→ベイ壁→高さマップ屋根6種の生成コアと `/buildsamples house <origin> [seed]` コマンドを追加。 |
+| v0.8.0 リリース | 実装済み | [v0.8.0](https://github.com/reirei3999/build-samples/releases/tag/v0.8.0) に家生成を収録。 |
 | 建築の試運用と使い方の整備 | 予定 | サンプルの選択・素材変更・ゴースト設置を実運用で試し、使いにくい点と不足するサンプルを Issue にまとめる。 |
 
 ## 担当と関連リンク
