@@ -1,6 +1,6 @@
 # Build Samples
 
-Minecraft 26.3 用の Fabric MOD。SAO 再現サーバーなどで、アインクラッド風・中世ファンタジー風の建築パーツを再利用できます。コマンドに加えて、直感的なゲーム内サンプルブラウザ UI（13カテゴリ・テーマプリセット・素材/部位別置換・カスタム登録）、Fortnite クリエイティブ風のゴーストプレビュー設置、ホットキー、Undo/Redo に対応しています。進捗や担当は[開発状況マップ](DEVELOPMENT_MAP.md)で共有します。
+Minecraft 26.3 用の Fabric MOD。SAO 再現サーバーなどで、アインクラッド風・中世ファンタジー風の建築パーツを再利用できます。コマンドに加えて、直感的なゲーム内サンプルブラウザ UI（13カテゴリ・テーマプリセット・素材/部位別置換・カスタム登録）、Fortnite クリエイティブ風のゴーストプレビュー設置、ホットキー、Undo/Redo に対応しています。v0.8.0 からは、シードで再現できる家生成（間取り・屋根6種・基礎／ポーチ／煙突）も入っています。進捗や担当は[開発状況マップ](DEVELOPMENT_MAP.md)で共有します。
 
 ## Setup
 
@@ -8,7 +8,7 @@ Build with **JDK 25** and `./gradlew build` (Windows: `gradlew.bat build`). Put 
 
 ## In-Game UI, Ghost Preview & Hotkeys
 
-**[日本語クイックリファレンス（v0.3.0）](QUICK_REFERENCE.md)** — 操作・コマンド早見表とサーバー側 MOD の要否。
+**[日本語クイックリファレンス（v0.9.0）](QUICK_REFERENCE.md)** — 操作・コマンド早見表とサーバー側 MOD の要否。
 
 All keybindings are customizable under **Controls → Build Samples**:
 
@@ -55,6 +55,14 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
    合成・素材配合画面の 3D プレビューに変更が即時反映されます。ドラッグで回転し、スクロールで拡大・縮小できます。
 4. ゴーストプレビューを開始し、右クリックまたは `V` で配置します。再利用する場合は合成画面で ID を入力して**カスタムサンプルとして保存**を選びます。合成した形状と配合済みの素材がワールドに登録されます。
 
+### 家生成（v0.8.0〜、UIは v0.9.0〜）
+
+ランダムな家を叩き台にして、好みに合わせて直してから設置できます。内装は生成しません。
+
+1. `B` キーでブラウザを開き、**家生成**を選びます。シード入力／リロール、屋根6種（切妻・寄棟・マンサード・片流れ・交差切妻・陸屋根）、階数1〜3、基礎／ポーチ／煙突の有無を調整すると、3Dプレビューに即時反映されます。窓の密度は方角で変わります。
+2. **ゴーストプレビュー設置**で通常のゴースト配置へ移ります。回転・反転・素材配合・Undo/Redo もそのまま効きます。同じシードでは同じ家が再現されます。
+3. コマンドだけでも生成できます：`/buildsamples house ~ ~ ~`（シード指定は `/buildsamples house ~ ~ ~ 42`）。
+
 ## Commands
 
 | Command | Example |
@@ -76,6 +84,7 @@ The HUD shows the layer mode and the selected Y relative to the sample origin. S
 | Undo / Redo your last edit | `/buildsamples undo` / `/buildsamples redo` |
 | Save a town/floor material palette | `/buildsamples palette save floor1_town wall=stone_brick roof=deepslate frame=spruce weathering=mossy seed=per_placement` |
 | List, inspect, apply, rename, delete, or clear palettes | `/buildsamples palette list` / `show` / `apply` / `rename` / `delete` / `clear` |
+| Generate a house at an origin, optionally from a seed | `/buildsamples house ~ ~ ~ 42` |
 | Place with weathering or a saved palette | `/buildsamples place build_samples:roof_edge ~ ~ ~ with palette:floor1_town` or `weather_cracked seed=random` |
 
 - 192 built-in samples: `wall` (壁), `window` (窓), `roof` (屋根), `floor` (床), `pillar` (柱), `arch` (アーチ), `gate` (門), `balcony` (バルコニー), `stair` (階段), `tower` (塔), `prop` (街灯・露店・井戸など), `other` (その他), `plant` (植栽). Append `page <n>` to `list` or `presets`, after any category or prefix. Tab completion shows sample IDs, categories, angles, mirrors, matching preset names, and the selected sample's roles.
