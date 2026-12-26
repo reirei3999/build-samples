@@ -95,28 +95,35 @@ final class HouseGeneratorScreen extends HousePreviewScreen {
 
         cycleRow(x, y, panel, Component.translatable(KEY + "roof", roofLabel(spec.roof())),
                 delta -> spec = new Spec(spec.seed(), next(spec.roof(), delta), spec.floors(),
-                        spec.foundation(), spec.porch(), spec.chimney()));
+                        spec.foundation(), spec.porch(), spec.chimney(), spec.interior(), spec.stairs()));
         y += ROW;
         cycleRow(x, y, panel, Component.translatable("screen.build_samples.compose.floors", spec.floors()),
                 delta -> spec = new Spec(spec.seed(), spec.roof(),
                         Math.floorMod(spec.floors() - 1 + delta, 3) + 1,
-                        spec.foundation(), spec.porch(), spec.chimney()));
+                        spec.foundation(), spec.porch(), spec.chimney(), spec.interior(), spec.stairs()));
         y += ROW;
         toggleRow(x, y, half, "foundation", spec.foundation(),
                 () -> spec = new Spec(spec.seed(), spec.roof(), spec.floors(),
-                        !spec.foundation(), spec.porch(), spec.chimney()));
+                        !spec.foundation(), spec.porch(), spec.chimney(), spec.interior(), spec.stairs()));
         toggleRow(x + half + 4, y, half, "porch", spec.porch(),
                 () -> spec = new Spec(spec.seed(), spec.roof(), spec.floors(),
-                        spec.foundation(), !spec.porch(), spec.chimney()));
+                        spec.foundation(), !spec.porch(), spec.chimney(), spec.interior(), spec.stairs()));
         y += ROW;
         toggleRow(x, y, half, "chimney", spec.chimney(),
                 () -> spec = new Spec(spec.seed(), spec.roof(), spec.floors(),
-                        spec.foundation(), spec.porch(), !spec.chimney()));
+                        spec.foundation(), spec.porch(), !spec.chimney(), spec.interior(), spec.stairs()));
         addRenderableWidget(Button.builder(Component.translatable(KEY + "reset"), btn -> {
             spec = Spec.random(spec.seed());
             regenerate();
             rebuildWidgets();
         }).bounds(x + half + 4, y, half, CONTROL_HEIGHT).build());
+        y += ROW;
+        toggleRow(x, y, half, "interior", spec.interior(),
+                () -> spec = new Spec(spec.seed(), spec.roof(), spec.floors(),
+                        spec.foundation(), spec.porch(), spec.chimney(), !spec.interior(), spec.stairs()));
+        toggleRow(x + half + 4, y, half, "stairs", spec.stairs(),
+                () -> spec = new Spec(spec.seed(), spec.roof(), spec.floors(),
+                        spec.foundation(), spec.porch(), spec.chimney(), spec.interior(), !spec.stairs()));
         y += ROW;
 
         var preview = addRenderableWidget(Button.builder(

@@ -1,4 +1,4 @@
-# Build Samples v0.9.0 日本語クイックリファレンス
+# Build Samples v0.10.0 日本語クイックリファレンス
 
 Minecraft 26.3 / Fabric。**クライアントだけに MOD を入れた場合**、同梱サンプルの閲覧・3D／ゴースト表示、素材や合成の試作、範囲選択まで。**実際の配置・置換、ワールドへの登録・管理、インポート、Undo／Redo、全 `/buildsamples` コマンドにはサーバー側にも MOD が必要**です。配置・登録・履歴のコマンド代替もバニラサーバーでは使えません。シングルプレイでは内蔵サーバーで動き、MOD 入りサーバーのコマンドはクライアントに MOD がなくても使えます（権限は別）。この区分はコード確認によるもので、バニラサーバーへの実接続は未検証です。
 
@@ -41,7 +41,7 @@ Minecraft 26.3 / Fabric。**クライアントだけに MOD を入れた場合**
 | --- | --- |
 | 一覧・プリセット | `list roof page 2` ／ `presets theme_` |
 | 1 個配置・素材指定 | `place build_samples:roof_edge ~ ~ ~ 90 x with @roof=%oak_to_spruce` |
-| 家生成 | ブラウザ（`B`）の「家生成」からシード・リロール・屋根・階数・基礎／ポーチ／煙突を調整して3Dプレビュー→ゴースト設置。コマンドは `house ~ ~ ~` ／ `house ~ ~ ~ 42`（シード指定で同じ家を再現） |
+| 家生成 | ブラウザ（`B`）の「家生成」からシード・リロール・屋根・階数・基礎／ポーチ／煙突・室内壁／階段を調整して3Dプレビュー→ゴースト設置。コマンドは `house ~ ~ ~` ／ `house ~ ~ ~ 42`（シード指定で同じ家を再現） |
 | 直線／平面／散布 | `line build_samples:roof_edge ~ ~ ~ east 6` ／ `plane build_samples:roof_edge ~ ~ ~ east 4 3 3 4` ／ `scatter category:prop ~ ~ ~ 12 8 4 true false true seed 42` |
 | 範囲登録・インポート | `capture sao:gate wall ~ ~ ~ ~4 ~3 ~` ／ `import`（ファイル一覧）／ `import "Town Gate.schem" gate sao:town_gate` |
 | 既存範囲を素材置換 | `swap ~ ~ ~ ~8 ~4 ~8 stone_brick_to_deepslate_tile` |

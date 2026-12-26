@@ -228,6 +228,8 @@
   "screen.build_samples.generate.info": "%s ブロック / %s×%s×%s",
   "screen.build_samples.generate.err_seed": "シードは整数で入力してください",
   "screen.build_samples.generate.requires_server": "家生成の配置にはサーバー側の Build Samples の更新が必要です。",
+  "screen.build_samples.generate.interior": "室内壁: %s",
+  "screen.build_samples.generate.stairs": "階段: %s",
   "screen.build_samples.mix": "素材配合",
   "screen.build_samples.mix.title": "素材の配合比率",
   "screen.build_samples.mix.target_role": "役割: %s",

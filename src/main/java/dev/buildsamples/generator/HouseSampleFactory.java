@@ -54,7 +54,9 @@ public final class HouseSampleFactory {
             case "roof" -> Blocks.DARK_OAK_PLANKS.defaultBlockState();
             case "pillar", "beam" -> Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState();
             case "skirt", "foundation", "chimney" -> Blocks.STONE_BRICKS.defaultBlockState();
-            case "floor" -> Blocks.OAK_PLANKS.defaultBlockState();
+            case "floor", "interior_wall" -> Blocks.OAK_PLANKS.defaultBlockState();
+            case "stair" -> Blocks.OAK_STAIRS.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
             default -> Blocks.SPRUCE_PLANKS.defaultBlockState();
         };
     }
