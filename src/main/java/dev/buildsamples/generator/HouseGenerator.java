@@ -35,7 +35,8 @@ public final class HouseGenerator {
      * this), and the same spec always produces the same house on the
      * client preview and on the server.
      */
-    public record Spec(long seed, Roof roof, int floors, boolean foundation, boolean porch, boolean chimney) {
+    public record Spec(long seed, Roof roof, int floors, boolean foundation, boolean porch, boolean chimney,
+                       boolean interior, boolean stairs) {
         public Spec {
             if (roof == null) throw new IllegalArgumentException("roof is required");
             if (floors < 1 || floors > 3) throw new IllegalArgumentException("floors must be 1-3: " + floors);
@@ -44,11 +45,12 @@ public final class HouseGenerator {
         /** The options a bare seed produces (what /buildsamples house uses). */
         public static Spec random(long seed) {
             House house = randomHouse(seed);
-            return new Spec(seed, house.roof, house.floors, house.foundation, house.porch, house.chimney);
+            return new Spec(seed, house.roof, house.floors, house.foundation, house.porch, house.chimney,
+                    house.interior, house.stairs);
         }
 
         public Spec withSeed(long nextSeed) {
-            return new Spec(nextSeed, roof, floors, foundation, porch, chimney);
+            return new Spec(nextSeed, roof, floors, foundation, porch, chimney, interior, stairs);
         }
     }
 
@@ -59,6 +61,8 @@ public final class HouseGenerator {
         house.foundation = spec.foundation();
         house.porch = spec.porch();
         house.chimney = spec.chimney();
+        house.interior = spec.interior();
+        house.stairs = spec.stairs();
         if (spec.floors() != house.floors) {
             int top = house.floors - 1;
             List<Room> topRooms = house.rooms.stream().filter(room -> room.floor == top).toList();
@@ -85,6 +89,8 @@ public final class HouseGenerator {
         boolean foundation = true;
         boolean porch = true;
         boolean chimney = false;
+        boolean interior = true;
+        boolean stairs = true;
         long seed;
 
         public int floors() { return floors; }
@@ -93,6 +99,8 @@ public final class HouseGenerator {
         public boolean foundation() { return foundation; }
         public boolean porch() { return porch; }
         public boolean chimney() { return chimney; }
+        public boolean interior() { return interior; }
+        public boolean stairs() { return stairs; }
     }
 
 
@@ -210,6 +218,14 @@ public final class HouseGenerator {
             for (int dx = -1; dx <= 1; dx++) put(map, doorX + dx, 3, maxZ + 1, "roof");
         }
 
+        // interior walls and stairs (automatic candidate; can be toggled off in the UI)
+        if (h.stairs) {
+            addStairs(h, map);
+        }
+        if (h.interior) {
+            addInteriorWalls(h, map, r, doorX, maxZ);
+        }
+
         // roof via height map over every exposed footprint, dilated by 1 (eaves).
         // A ground-floor wing with no floor above gets its own lower roof instead
         // of leaving the ceiling slab bare; eaves stop at the upper walls.
@@ -275,6 +291,111 @@ public final class HouseGenerator {
             out.add(key(x + 1, z - 1)); out.add(key(x - 1, z + 1));
         }
         return out;
+    }
+
+    /**
+     * Straight stair along the main room's north wall, rising eastward one
+     * block per step over the 5-block floor height. The ceiling slab above
+     * the run is opened so the stair can actually be climbed; the top step
+     * lands flush with the upper floor. Same position on every floor.
+     */
+    static void addStairs(House h, Map<String, Cell> map) {
+        Room main = h.rooms.stream().filter(room -> room.floor == 0).findFirst().orElse(null);
+        if (main == null) {
+            return;
+        }
+        int x0 = main.bx * BAY + 1;
+        int z = main.bz * BAY + 1;
+        for (int f = 0; f < h.floors - 1; f++) {
+            int y0 = f * FLOOR_H;
+            for (int i = 0; i < FLOOR_H; i++) {
+                // open the slab above the run for headroom (top step replaces it)
+                map.remove((x0 + i) + "," + (y0 + FLOOR_H) + "," + z);
+                put(map, x0 + i, y0 + 1 + i, z, "stair");
+            }
+        }
+    }
+
+    /**
+     * Interior walls on bay boundaries: one vertical and (when the house is
+     * deep enough) one horizontal line per floor, each with a 1x2 opening.
+     * Walls only run where both sides are inside the footprint, and never
+     * overwrite exterior walls, doors, windows or the stair run.
+     */
+    static void addInteriorWalls(House h, Map<String, Cell> map, Random r, int doorX, int maxZ) {
+        Room main = h.rooms.stream().filter(room -> room.floor == 0).findFirst().orElse(null);
+        if (main == null) {
+            return;
+        }
+        int stairX0 = main.bx * BAY + 1;
+        int stairZ = main.bz * BAY + 1;
+        for (int f = 0; f < h.floors; f++) {
+            Set<Long> fp = footprint(h, f);
+            int y0 = f * FLOOR_H;
+            int fMinX = fp.stream().mapToInt(HouseGenerator::kx).min().orElse(0);
+            int fMaxX = fp.stream().mapToInt(HouseGenerator::kx).max().orElse(0);
+            int fMinZ = fp.stream().mapToInt(HouseGenerator::kz).min().orElse(0);
+            int fMaxZ = fp.stream().mapToInt(HouseGenerator::kz).max().orElse(0);
+            // vertical wall at a bay boundary, leaving at least one bay each side
+            List<Integer> vLines = new ArrayList<>();
+            for (int x = fMinX + BAY; x <= fMaxX - BAY; x += BAY) {
+                vLines.add(x);
+            }
+            if (!vLines.isEmpty()) {
+                int x = vLines.get(r.nextInt(vLines.size()));
+                List<Integer> span = new ArrayList<>();
+                for (int z = fMinZ; z <= fMaxZ; z++) {
+                    if (fp.contains(key(x - 1, z)) && fp.contains(key(x + 1, z))) {
+                        span.add(z);
+                    }
+                }
+                int opening = span.isEmpty() ? Integer.MIN_VALUE : span.get(r.nextInt(span.size()));
+                for (int z : span) {
+                    if (h.stairs && z == stairZ && x >= stairX0 && x < stairX0 + FLOOR_H) {
+                        continue; // keep the stair run and its headroom clear
+                    }
+                    for (int y = 1; y < FLOOR_H; y++) {
+                        if (z == opening && y <= 2) {
+                            continue; // doorway opening, lintel above
+                        }
+                        putInterior(map, x, y0 + y, z);
+                    }
+                }
+            }
+            // horizontal wall when there is room for one bay each side
+            List<Integer> hLines = new ArrayList<>();
+            for (int z = fMinZ + BAY; z <= fMaxZ - BAY; z += BAY) {
+                if (z != stairZ) {
+                    hLines.add(z);
+                }
+            }
+            if (!hLines.isEmpty() && r.nextBoolean()) {
+                int z = hLines.get(r.nextInt(hLines.size()));
+                List<Integer> span = new ArrayList<>();
+                for (int x = fMinX; x <= fMaxX; x++) {
+                    if (fp.contains(key(x, z - 1)) && fp.contains(key(x, z + 1))) {
+                        span.add(x);
+                    }
+                }
+                int opening = span.isEmpty() ? Integer.MIN_VALUE : span.get(r.nextInt(span.size()));
+                for (int x : span) {
+                    if (f == 0 && x == doorX && z == maxZ) {
+                        continue;
+                    }
+                    for (int y = 1; y < FLOOR_H; y++) {
+                        if (x == opening && y <= 2) {
+                            continue;
+                        }
+                        putInterior(map, x, y0 + y, z);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void putInterior(Map<String, Cell> map, int x, int y, int z) {
+        // never overwrite exterior walls, doors, windows or stairs
+        map.putIfAbsent(x + "," + y + "," + z, new Cell(x, y, z, "interior_wall"));
     }
 
     static Map<Long, Integer> roofHeights(House h, Set<Long> top, Set<Long> roofFp) {

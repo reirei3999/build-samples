@@ -249,6 +249,8 @@ public final class BuildSamplesPayloads {
                         ByteBufCodecs.BOOL, HouseGenerator.Spec::foundation,
                         ByteBufCodecs.BOOL, HouseGenerator.Spec::porch,
                         ByteBufCodecs.BOOL, HouseGenerator.Spec::chimney,
+                        ByteBufCodecs.BOOL, HouseGenerator.Spec::interior,
+                        ByteBufCodecs.BOOL, HouseGenerator.Spec::stairs,
                         HouseGenerator.Spec::new);
         public static final StreamCodec<RegistryFriendlyByteBuf, GeneratedHousePayload> STREAM_CODEC =
                 StreamCodec.composite(

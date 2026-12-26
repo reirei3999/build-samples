@@ -228,6 +228,8 @@
   "screen.build_samples.generate.info": "%s blocks / %s×%s×%s",
   "screen.build_samples.generate.err_seed": "Seed must be an integer",
   "screen.build_samples.generate.requires_server": "Placing a generated house requires an updated Build Samples server.",
+  "screen.build_samples.generate.interior": "Interior walls: %s",
+  "screen.build_samples.generate.stairs": "Stairs: %s",
   "screen.build_samples.mix": "Mix",
   "screen.build_samples.mix.title": "Weighted Material Mixer",
   "screen.build_samples.mix.target_role": "Role: %s",

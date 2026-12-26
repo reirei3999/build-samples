@@ -77,7 +77,7 @@ class BuildSamplesPayloadsTest {
 
     @Test
     void generatedHousePayloadRoundTrips() {
-        var spec = new HouseGenerator.Spec(-123456789L, HouseGenerator.Roof.CROSS_GABLE, 3, true, false, true);
+        var spec = new HouseGenerator.Spec(-123456789L, HouseGenerator.Roof.CROSS_GABLE, 3, true, false, true, true, false);
         check(GeneratedHousePayload.STREAM_CODEC, new GeneratedHousePayload(spec,
                 new BlockPos(10, 64, -20), Rotation.CLOCKWISE_90, Mirror.FRONT_BACK,
                 List.of("theme_forest_village")));
