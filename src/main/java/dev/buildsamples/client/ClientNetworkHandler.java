@@ -6,7 +6,9 @@ import dev.buildsamples.client.ui.SampleBrowserScreen;
 import dev.buildsamples.network.BuildSamplesPayloads.ActionFeedbackPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.ApplyPalettePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CaptureSamplePayload;
+import dev.buildsamples.generator.HouseGenerator;
 import dev.buildsamples.network.BuildSamplesPayloads.CompositionPayload;
+import dev.buildsamples.network.BuildSamplesPayloads.GeneratedHousePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.CustomSampleIdsPayload;
 import dev.buildsamples.network.BuildSamplesPayloads.DeleteSamplePayload;
 import dev.buildsamples.network.BuildSamplesPayloads.EditSamplePayload;
@@ -151,8 +153,26 @@ public final class ClientNetworkHandler {
         }
     }
 
-    public static void sendPlace(BuildingSample sample, Draft draft, BlockPos origin, Rotation rotation, Mirror mirror,
-                                 List<String> ruleTokens) {
+    public static void sendPlace(BuildingSample sample, Draft draft, HouseGenerator.Spec generatedSpec,
+                                 BlockPos origin, Rotation rotation, Mirror mirror, List<String> ruleTokens) {
+        if (generatedSpec != null) {
+            if (ClientPlayNetworking.canSend(GeneratedHousePayload.TYPE)) {
+                ClientPlayNetworking.send(new GeneratedHousePayload(generatedSpec, origin, rotation, mirror, ruleTokens));
+                return;
+            }
+            // Older servers only know the command, which reproduces the bare-seed house.
+            var mc = Minecraft.getInstance();
+            if (generatedSpec.equals(HouseGenerator.Spec.random(generatedSpec.seed()))
+                    && rotation == Rotation.NONE && mirror == Mirror.NONE
+                    && mc.player != null && mc.player.connection != null) {
+                mc.player.connection.sendCommand("buildsamples house " + origin.getX() + " " + origin.getY()
+                        + " " + origin.getZ() + " " + generatedSpec.seed());
+            } else {
+                ClientSampleStore.get().showClientNotice(false,
+                        Component.translatable("screen.build_samples.generate.requires_server").getString());
+            }
+            return;
+        }
         if (draft != null) {
             sendComposition(new CompositionPayload(new PlaceSamplePayload(draft.base(), origin, rotation, mirror, ruleTokens),
                     draft.selections(), Optional.empty(), draft.tofuSpec(), draft.roofDetails()));

@@ -30,6 +30,33 @@ class HouseGeneratorTest {
     }
 
     @Test
+    void specOverridesGenerateValidHouses() {
+        for (long seed = 1; seed <= 50; seed++) {
+            for (var roof : HouseGenerator.Roof.values()) {
+                for (int floors = 1; floors <= 3; floors++) {
+                    var spec = new HouseGenerator.Spec(seed, roof, floors, true, true, true);
+                    var cells = HouseGenerator.generate(spec);
+                    assertTrue(cells.stream().anyMatch(c -> c.role().equals("door")), spec.toString());
+                    assertTrue(cells.stream().anyMatch(c -> c.role().equals("chimney")), spec.toString());
+                    assertEquals(cells, HouseGenerator.generate(spec), "deterministic " + spec);
+                }
+            }
+            var bare = new HouseGenerator.Spec(seed, HouseGenerator.Roof.FLAT, 1, false, false, false);
+            var cells = HouseGenerator.generate(bare);
+            assertTrue(cells.stream().noneMatch(c -> c.role().equals("foundation")), "seed " + seed);
+            assertTrue(cells.stream().noneMatch(c -> c.role().equals("chimney")), "seed " + seed);
+        }
+    }
+
+    @Test
+    void randomSpecMatchesBareSeed() {
+        for (long seed : new long[] {1, 42, 20261225L, -7}) {
+            assertEquals(HouseGenerator.generate(seed),
+                    HouseGenerator.generate(HouseGenerator.Spec.random(seed)));
+        }
+    }
+
+    @Test
     void allRoofTypesAppearAcrossSeeds() {
         Set<HouseGenerator.Roof> roofs = new HashSet<>();
         for (long seed = 1; seed <= 200; seed++) {
